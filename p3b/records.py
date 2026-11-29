@@ -168,3 +168,85 @@ def write_cost(path, paths, latency_path=None) -> tuple:
     _atomic_json(path, thr)
     _atomic_json(latency_path or os.path.join(os.path.dirname(os.path.abspath(path)), "cost_latency.json"), lat)
     return thr, lat
+
+
+# ---- H3a derived from the flags (review M1 (c)) -----------------------------------------------------------------
+H3A_SETS = ("validation", "long_validation")
+
+
+def expected_projected_arms(key: str) -> tuple:
+    """The projected arms with cells for `key` (p3b.train.cells.cells: S, S-M, S-Pi, S-L and the evaluate-also twins
+    U+proj, U+F+proj), in p3b.ladder.PROJECTED_ARMS order."""
+    from p3b.ladder import PROJECTED_ARMS
+    from p3b.pilot.rules import pilot_key
+    from p3b.train.cells import cells
+    have = set()
+    for c in cells():
+        if pilot_key(c.system, c.material) == key:
+            have.add(c.arm)
+            have.update(c.evaluate_also)
+    return tuple(a for a in PROJECTED_ARMS if a in have)
+
+
+def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes) -> dict:
+    """H3a for `key` from every per-cell results file under results_dir (any depth; decoder floors excluded): the
+    validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]); a row
+    is a defect when flags.any_defect / n_intervals (defect intervals per snapshot interval; PREREG 10, an interval
+    counts once if any defect flag is set) exceeds `defect_bound` (the key's pilot threshold). Returns
+    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "max_rate", "worst", "n_rows"}}:
+    "pending" lists `fixes` plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder.
+    ValueError when a projected arm has no row under these fixes (H3a cannot be derived without it)."""
+    import glob
+    from p3b.ladder import check
+    from p3b.pilot.rules import pilot_key
+    fixes = check(fixes)
+    want = expected_projected_arms(key)
+    rows, seen = [], set()
+    for p in glob.glob(os.path.join(results_dir, "**", "*.json"), recursive=True):
+        try:
+            doc = _load_json(p)
+        except (OSError, ValueError):
+            continue
+        meta = doc.get("meta") if isinstance(doc, dict) else None
+        if not isinstance(meta, dict) or "rows" not in doc or meta.get("kind") == "decoder_floor":
+            continue
+        if meta.get("system") is None or pilot_key(meta["system"], meta.get("material")) != key:
+            continue
+        for r in doc["rows"]:
+            if r.get("arm") in want and r.get("set") in H3A_SETS \
+                    and list((r.get("ladder") or {}).get("fixes", [])) == fixes:
+                if r.get("n_intervals") is None:
+                    raise ValueError(f"{p}: a {r['arm']} row without n_intervals")
+                rows.append(r)
+                seen.add(r["arm"])
+    missing = [a for a in want if a not in seen]
+    if missing:
+        raise ValueError(f"H3a for {key} under fixes {fixes}: no validation rows of {', '.join(missing)}")
+    worst, max_rate = None, 0.0
+    for r in rows:
+        rate = int((r.get("flags") or {}).get("any_defect", 0)) / max(int(r["n_intervals"]), 1)
+        if rate > max_rate:
+            max_rate = rate
+            worst = {"arm": r["arm"], "set": r["set"], "seed": int(r["seed"]), "trajectory": int(r["trajectory"]),
+                     "rate": rate}
+    evidence = {"defect_bound": float(defect_bound), "max_rate": float(max_rate), "worst": worst, "n_rows": len(rows)}
+    if max_rate <= defect_bound:
+        return {"record": "pass", "fixes": fixes, "evidence": evidence}
+    if len(fixes) == len(H3A_LADDER):
+        return {"record": "defect", "fixes": fixes, "evidence": evidence}
+    return {"record": "pending", "fixes": fixes + [H3A_LADDER[len(fixes)]], "evidence": evidence}
+
+
+def write_derived_h3a(path, key: str, derived: dict) -> dict:
+    """Merge one key's derived record (derive_h3a; "pending" allowed: its fixes are those to train under next) into
+    h3a_gate.json, the other keys kept."""
+    from p3b.ladder import check
+    if derived.get("record") not in ("pass", "defect", "pending"):
+        raise ValueError(f"not a derived H3a record: {derived!r}")
+    check(derived["fixes"])
+    if derived["record"] != "pending":
+        h3a_final({key: derived}, key)
+    old = _load_json(path) if os.path.exists(path) else {}
+    old[key] = derived
+    _atomic_json(path, old)
+    return old
