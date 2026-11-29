@@ -374,6 +374,10 @@ def _load_ae(cell, ae, out_dir, pilot, q, std, ds):
     found = [p for p in [os.path.join(out_dir, ae_file)]
              + glob.glob(os.path.join(root, "*", "**", ae_file), recursive=True) if os.path.exists(p)]
     if found:
+        shas = {_sha(p) for p in found}
+        if len(shas) > 1:                               # T12 M5: never pick one of several by filesystem order
+            raise RuntimeError(f"shared autoencoder {ae_file}: {len(found)} copies with {len(shas)} different "
+                               f"contents ({found}); remove the stale ones")
         ae.load_state_dict(torch.load(found[0]))
         return {"file": ae_file, "source": found[0], "sha256": _sha(found[0])}
     if not q or q.get("require_ae"):

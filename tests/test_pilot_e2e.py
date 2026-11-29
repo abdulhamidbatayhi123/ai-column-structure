@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = PRIMARY_KEY
 Q = {"d_grid": [8], "ae_epochs": 60, "ae_width": 64, "width": 16, "n_coarse": 16, "Ks": [1], "lr_grid": [1e-3, 3e-3],
      "lr_iterations": 2, "curve_iterations": 4, "curve_every": 2, "n_windows": 1, "n_steps": 2, "iterations": 2,
-     "wall_iterations": 2, "wall_warmup": 1, "h_steps_grid": [1, 2]}
+     "wall_iterations": 2, "wall_warmup": 1, "h_steps_grid": [2, 4]}
 STAT = {"H1": ("eps", 2), "H5": ("eps", 1), "H2": ("e", 2), "H4": ("e", 2)}
 
 
@@ -65,7 +65,7 @@ def test_pilot_dry_run_end_to_end(gen, tmp_path):
     stage["iterations"] = 2
     run(f"s-{KEY}", stage)
     run("wall", stage)
-    stage["h_steps"] = {KEY: 1}
+    stage["h_steps"] = {KEY: 2}
     for a in ("U", "S"):
         for s in TWO_SEEDS:
             run(f"two-{a}-s{s}", stage)

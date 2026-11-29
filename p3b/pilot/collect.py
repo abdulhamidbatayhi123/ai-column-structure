@@ -112,12 +112,14 @@ def _pinned(path, top, env_pins) -> bool:
     return env_pins is None or _env_of(path, top) == env_pins
 
 
-def load_piece(pieces_dir, name: str, stage: dict, data_root=None, env_pins=None):
+def load_piece(pieces_dir, name: str, stage: dict, data_root=None, env_pins=None, ae_hashes=None):
     """The value of piece `name` run under `stage` (already restricted to the piece's phase), searched
     recursively; FileNotFoundError if absent, RuntimeError if no copy or more than one copy matches.
     With `data_root` (the current data/pilot), a copy whose recorded data files differ from the current
     ones does not match. With `env_pins` ({package: version}), only a copy whose nearest ENV.json records
-    exactly those versions matches (PREREG 11, the pinned environment)."""
+    exactly those versions matches (PREREG 11, the pinned environment). With `ae_hashes` ({file: SHA-256} of
+    the collected autoencoders), a matching copy that recorded another autoencoder with the same file name is an
+    error: the piece ran on an autoencoder other than the collected one (T12 M5)."""
     found = sorted(Path(pieces_dir).rglob(name))
     if not found:
         raise FileNotFoundError(f"piece {name} not found under {pieces_dir}")
@@ -135,6 +137,11 @@ def load_piece(pieces_dir, name: str, stage: dict, data_root=None, env_pins=None
         if bad:
             stale.append(f"{p} ({len(bad)} data files differ, e.g. {bad[0]})")
             continue
+        if ae_hashes is not None:
+            used_ae = obj.get("meta", {}).get("used", {}).get("autoencoders") or {}
+            wrong = {f: h for f, h in used_ae.items() if f in ae_hashes and ae_hashes[f] != h}
+            if wrong:
+                raise RuntimeError(f"piece {p} used autoencoder(s) {sorted(wrong)} other than the collected ones")
         match.append(obj["value"])
     if len(match) != 1:
         raise RuntimeError(f"piece {name}: {len(match)} of {len(found)} copies ran under the current stage "
@@ -144,12 +151,12 @@ def load_piece(pieces_dir, name: str, stage: dict, data_root=None, env_pins=None
     return match[0]
 
 
-def _load(pieces_dir, name, stage, data_root=None, env_pins=None):
-    return load_piece(pieces_dir, name, restrict(stage, _phase(name)), data_root, env_pins)
+def _load(pieces_dir, name, stage, data_root=None, env_pins=None, ae_hashes=None):
+    return load_piece(pieces_dir, name, restrict(stage, _phase(name)), data_root, env_pins, ae_hashes)
 
 
 def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), data_root=None,
-          env_pins=None) -> dict:
+          env_pins=None, ae_hashes=None) -> dict:
     """The stage after phase n (0 to 3): the previous stage's values of phases before n, plus phase n's.
     `data_root`: the current pilot data, against which every piece's data files are checked."""
     from p3b.latent.autoencoder import pilot_working_decoder
@@ -157,36 +164,41 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
     if n == 0:
         s["d"], s["decoder"], s["tau_S"] = {}, {}, {}
         for key in keys:
-            data = _load(pieces_dir, f"data_{key}.json", s, data_root, env_pins)
+            data = _load(pieces_dir, f"data_{key}.json", s, data_root, env_pins, ae_hashes)
             # the pilot's working d (PREREG 10 does not set d; the full-data gate does, PREREG 4)
             s["decoder"][key], s["d"][key] = pilot_working_decoder(data["decoder_gate"],
                                                                    data.get("decoder_gate_conv", {}))
             s["tau_S"][key] = rules.tau_S_from(data["reference_noise"]["ref_production"],
                                                  data["reference_noise"]["tau_floor"])
-        k = _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", s, data_root, env_pins)
+        k = _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", s, data_root, env_pins, ae_hashes)
         s["K"] = {PRIMARY_KEY: rules.choose_K({int(a): v for a, v in k.items()})}
         if s["K"][PRIMARY_KEY] is None:
             raise RuntimeError("no admissible K: the pilot stops here (PREREG 10)")
     elif n == 1:
         s["lr"] = rules.choose_lr({arm: {float(k): v for k, v in
-                                         _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins).items()}
+                                         _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes).items()}
                                    for arm in LR_ARMS})
         if any(v is None for v in s["lr"].values()):
             raise RuntimeError("an arm finished none of its learning-rate runs: the pilot stops here")
     elif n == 2:
         s["iterations"] = rules.choose_iterations(
-            {arm: [tuple(x) for x in _load(pieces_dir, f"curve_{_tag(arm)}.json", s, data_root, env_pins)] for arm in LR_ARMS})
+            {arm: [tuple(x) for x in _load(pieces_dir, f"curve_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes)] for arm in LR_ARMS})
         if s["iterations"] is None:
             raise RuntimeError("no checkpoint where every arm's improvement fell below 2 %: the pilot stops here")
     elif n == 3:
         s["h_steps"] = {}
         for key in keys:
-            hc = _load(pieces_dir, f"s_{key}.json", s, data_root, env_pins)["h_check"]
+            hc = _load(pieces_dir, f"s_{key}.json", s, data_root, env_pins, ae_hashes)["h_check"]
             s["h_steps"][key] = rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hc.items()},
                                                      {int(k): v["stiff_ok"] for k, v in hc.items()})
         missing = [key for key in keys if s["h_steps"][key] is None]
         if missing:                                     # review M3: every system and material needs its h
             raise RuntimeError(f"no admissible h for {missing}: the pilot stops here")
+        from p3b.pilot.pieces import PILOT_H_STEPS
+        redo = rules.redo_needed(s["h_steps"], PILOT_H_STEPS)
+        if redo:                                        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS
+            raise RuntimeError(f"the chosen h of {redo} ({[s['h_steps'][k] for k in redo]}) differs from the "
+                               f"provisional {PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10)")
     else:
         raise ValueError(f"stage {n}")
     s["_revision"] = PILOT_REVISION     # pilot_jobs.py and pilot_chunk.py refuse a stage file of another revision
@@ -194,13 +206,13 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
 
 
 def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict | None = None,
-          draws: int = 10_000, data_root=None, env_pins=None) -> list:
+          draws: int = 10_000, data_root=None, env_pins=None, ae_hashes=None) -> list:
     """The ten input files of scripts/pilot_rules.py, written into inputs_dir; returns their paths.
     The defects are those of the chosen h of each key (review I4); a two-seed run with more than 5 %
     of its iterations skipped stops the pilot here (review I5). `data_root` as for stage."""
-    data = {key: _load(pieces_dir, f"data_{key}.json", stage, data_root, env_pins) for key in keys}
-    s_ = {key: _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins) for key in keys}
-    two = {(a, sd): _load(pieces_dir, f"rows_{a}_s{sd}.json", stage, data_root, env_pins)
+    data = {key: _load(pieces_dir, f"data_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
+    s_ = {key: _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
+    two = {(a, sd): _load(pieces_dir, f"rows_{a}_s{sd}.json", stage, data_root, env_pins, ae_hashes)
            for a in ("U", "S", "Uq") for sd in TWO_SEEDS}
     for (a, sd), piece in two.items():
         t = piece["train"]
@@ -218,8 +230,8 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
             raise RuntimeError(f"{key}: no defect counts at the chosen h ({h}); the pilot stops here")
         defects[key] = d
     out = {
-        "lr_runs.json": {arm: _load(pieces_dir, f"lr_{_tag(arm)}.json", stage, data_root, env_pins) for arm in LR_ARMS},
-        "curves.json": {arm: _load(pieces_dir, f"curve_{_tag(arm)}.json", stage, data_root, env_pins) for arm in LR_ARMS},
+        "lr_runs.json": {arm: _load(pieces_dir, f"lr_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},
+        "curves.json": {arm: _load(pieces_dir, f"curve_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},
         "h_check.json": {key: s_[key]["h_check"] for key in keys},
         "threshold_inputs.json": {key: {"floors": data[key]["reference_noise"]["floors"],
                                         "ref_production": data[key]["reference_noise"]["ref_production"],
@@ -227,13 +239,13 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
                                         "tau_floor": data[key]["reference_noise"]["tau_floor"],
                                         "g2": s_[key]["g2"], "defects_per_step": defects[key]}
                                   for key in keys},
-        "cplusl_K.json": {PRIMARY_KEY: _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", stage, data_root, env_pins)},
+        "cplusl_K.json": {PRIMARY_KEY: _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", stage, data_root, env_pins, ae_hashes)},
         "sds.json": sds,
         "css.json": {key: data[key]["css"] for key in keys},
         "decoder_gate.json": {key: data[key]["decoder_gate"] for key in keys},
         "decoder_gate_conv.json": {key: data[key].get("decoder_gate_conv", {}) for key in keys},
         "positive_control.json": pc,
-        "wall_per_iter.json": _load(pieces_dir, "wall_per_iter.json", stage, data_root, env_pins),
+        "wall_per_iter.json": _load(pieces_dir, "wall_per_iter.json", stage, data_root, env_pins, ae_hashes),
     }
     os.makedirs(str(inputs_dir), exist_ok=True)
     paths = []

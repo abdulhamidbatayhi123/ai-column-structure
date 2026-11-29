@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from scipy import stats as st
 
-from p3b.pilot.rules import (choose_h, choose_iterations, choose_K, choose_lr, h4_margin, thresholds,
+from p3b.pilot.rules import (choose_h_steps, choose_iterations, choose_K, choose_lr, h4_margin, thresholds,
                              upper80_sd)
 
 
@@ -24,12 +24,14 @@ def test_iterations_first_point_where_every_arm_improves_less_than_two_percent_p
 
 
 def test_h_is_the_largest_passing():
-    T = 1000.0
-    rates = {T / 200: 3e-4, T / 400: 5e-5, T / 800: 1e-5}
-    stiff = {T / 200: True, T / 400: True, T / 800: True}
-    assert choose_h(rates, stiff) == T / 400
-    assert choose_h(rates, {T / 200: True, T / 400: False, T / 800: True}) == T / 800
-    assert choose_h({T / 200: 1.0, T / 400: 1.0, T / 800: 1.0}, stiff) is None
+    # RK4 steps per snapshot interval on the grid {2, 4} (T12): the largest h is the fewest steps; rules.choose_h
+    # (h as a duration, max) was removed as dead code with the opposite meaning
+    rates = {2: 5e-5, 4: 1e-5}
+    stiff = {2: True, 4: True}
+    assert choose_h_steps(rates, stiff) == 2
+    assert choose_h_steps(rates, {2: False, 4: True}) == 4
+    assert choose_h_steps({2: 3e-4, 4: 1e-5}, stiff) == 4
+    assert choose_h_steps({2: 1.0, 4: 1.0}, stiff) is None
 
 
 def test_thresholds():

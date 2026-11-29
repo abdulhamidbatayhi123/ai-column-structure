@@ -200,7 +200,7 @@ learning-rate runs, U+F one of three, P two of three, U, FNO and C+L all three.
 **Diagnostic** (`results/r5_diag/`: kernel script and output; S on A-primary pilot data, 200 iterations at
 learning rate 3 × 10⁻⁴, one seed; failure counts only):
 
-| h (RK4 steps per snapshot interval) | windows skipped of 200 | validation rollouts failed of 16 | loss finite |
+| h (RK4 steps per snapshot interval) | iterations skipped of 200 (8 windows each) | validation rollouts failed of 16 | loss finite |
 |---|---|---|---|
 | 1 | 18 (above the 5 % limit) | 5 (projection SVD did not converge) | no |
 | 2 | 0 | 0 | yes |
@@ -211,10 +211,28 @@ sweep, the curves and S's training in its own h-check piece), and measured the w
 
 **Decision (R5; PREREG Sections 10 and 12).** Every pilot training run before h is chosen uses PILOT_H_STEPS = 2
 (R2's sizing value), for every arm alike. The h check is unchanged (1, 2 and 4, registered rule). The wall-clock is
-measured at each h of the grid and U-long uses A-primary's chosen h. Phase 0 stands (its stage hash excludes the
-revision); phases 1 to 4 are redone under r5. Whether U+F's and P's unfinished runs at the larger learning rates
+measured at each h of the grid and U-long uses A-primary's chosen h. Every phase is redone under r5 (the revision
+enters every stage hash and kernel name); phase 0 reproduced every r4 value. Whether U+F's and P's unfinished runs at the larger learning rates
 were divergences of the rate itself is not looked into: the rule picks among the finished runs.
 
+**Amendment after T12 (2026-11-29; independent adversarial read of R5, hub `projects/ai-column-structure/REVIEW_T12_R5.md`).**
+- C1: S is trained only at h = 2, so the h check asked whether an h = 2 model rolls out at k, not whether S trains
+  at k; it could choose h = 1, where S cannot be trained. The grid is now {2, 4} (`pieces.H_STEPS_GRID`), for the h
+  check and the wall-clock alike.
+- M2: if the check chooses 4 for any key, `collect.stage(3)` stops and phases 1 to 3 are redone at 4 (PREREG 10).
+- M3: PREREG 10's wording ("the largest of 1, 2 and 4 steps") read as the most steps; it now says the largest h,
+  the fewer steps, as the code does (`choose_h_steps`, min of steps).
+- M4: the wall-clock piece times each arm on its own and records {"failed": reason} for a failed (h, arm);
+  `iterations_ulong_at` refuses a missing or failed entry at the chosen h.
+- M5: the kit carried the r4 phase-1 autoencoders and a cell took the first copy found. The r5 MOF-303 s0
+  autoencoder is bit-identical to r4's (SHA-256 42e208d5...); the collector now refuses a piece whose recorded
+  autoencoder differs from the collected one (`load_piece(ae_hashes=...)`, `scripts/pilot_collect.py`), and a
+  cell refuses two copies of its autoencoder with different contents (`cells._load_ae`).
+- M6, m7: the phase-0 and "windows" wording corrected above and in PREREG 12.
+- m12: the dead `rules.choose_h` (max of durations, the opposite meaning) removed.
+- m8 (the diagnostic covered S on A-primary only, one seed) and m9 (the one-thread timing duplicates the main one
+  when the job has one thread) are recorded as limits; m10: the budget prices every key at the largest chosen
+  step count; m11: PREREG 4 now says 640 h dynamics evaluations per iteration.
 ## 1e. The analysis specification (R6, 2026-11-29)
 
 **What.** Nothing assembled the confirmatory result files into the registered tests, words and headline. Writing that

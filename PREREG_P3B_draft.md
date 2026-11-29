@@ -301,7 +301,7 @@ hyperparameters of Section 4.
 | latent dimension d | the smallest in {16, 24, 32, 48, 64} that passes the decoder gate (Section 5.1) at full data, then fixed for every size and arm of that system and material. If none passes, a fixed 1-D convolutional decoder (4 layers, 32 channels) is tried on the same grid before "not testable" is declared |
 | dynamics networks | U: f_θ is an MLP (d + inputs) → 128 → 128 → 128 → d, SiLU. S: G_θ the same; A(z) an MLP d → 128 → d·d (rank d). S-L: E_θ and S_θ are MLPs d → 64 → 64 → 1. Widths of U, U+F, P and FNO are adjusted so that the trainable dynamics parameters match S's within ±5 % (counts printed in every results file) |
 | cycle inputs | log c_in, T_in, T_w, v, and the flow direction (system B), standardised |
-| training | Adam; learning rate from {3×10⁻⁴, 10⁻³, 3×10⁻³}, chosen per arm in the pilot (Section 10); cosine decay to 10⁻⁵; batch 8 windows × 20 RK4 steps (640 dynamics evaluations per iteration); one fixed iteration count for every arm (pilot rule); **the final checkpoint is used, with no early stopping** |
+| training | Adam; learning rate from {3×10⁻⁴, 10⁻³, 3×10⁻³}, chosen per arm in the pilot (Section 10); cosine decay to 10⁻⁵; batch 8 windows × 20 snapshot intervals × h RK4 steps (640 h dynamics evaluations per iteration); one fixed iteration count for every arm (pilot rule); **the final checkpoint is used, with no early stopping** |
 | loss | MSE of the decoded standardised channels along each window, the outlet channels included, equal weights |
 | time scale and initialisation | every learned vector field works in units of a reference time, the median snapshot interval of the training set (U and U+F: network output divided by it; S and S-L: G divided by it and A by its square root; S's A also by the square root of √(10³κ), the pilot median |P∇Ŝ| that κ comes from, so that its metriplectic term has the scale of the reference time whatever the units of entropy, a positive constant that leaves the bracket's symmetry, semidefiniteness and degeneracy unchanged; S-L's potentials are learned and of order one), while integration and the balances stay in seconds; it is saved with every model. Every state-update network starts at a zero increment (last layer zero: U, U+F, the G of S and S-L, the FNO heads), and S's A(z) starts small (last layer × 10⁻²), because A Aᵀ has zero gradient at A = 0. The same rules for every arm |
 | diverged windows | a training window whose rollout is non-finite, or whose gradient is non-finite, is not applied; both counts are reported per run. A run with more than 5 % of iterations skipped is reported as a deviation for that arm, with its count, and is not re-run with other settings |
@@ -649,10 +649,12 @@ no error value is seen by arm (blinding). It sets exactly the following, and not
   snapshot interval (pre-freeze revision R5);
 - **iterations:** one value for every arm, the smallest at which every arm's pooled
   validation loss improves by less than 2 % per 1,000 iterations;
-- **h:** the largest of 1, 2 and 4 RK4 steps per snapshot interval (T_half/100, /200, /400 within
-  each half-cycle, about T_cycle/200, /400, /800) at which S's entropy-violation rate is below 10⁻⁴
+- **h:** the largest h, that is the fewer of 2 and 4 RK4 steps per snapshot interval (T_half/200 or /400
+  within each half-cycle, about T_cycle/400 or /800), at which S's entropy-violation rate is below 10⁻⁴
   of snapshot intervals, no pilot rollout fails, and the near-dry stiffness check passes (h ρ(J) <
-  2.5 at each checked state's own interval);
+  2.5 at each checked state's own interval). One step per interval is not in the grid: S cannot be
+  trained there (R2, R5). If the chosen h for any key differs from the provisional 2 steps at which
+  phases 1 to 3 trained, phases 1 to 3 are redone at the chosen h before phase 4 (T12);
 - **thresholds:** the violation thresholds, τ_S, τ_ref, κ, and the projection-defect bound
   (10 × the pilot's 99.9th percentile of defect intervals per 10⁴ snapshot intervals at the chosen h,
   capped at 10⁻³; an interval counts once if any defect flag is set in it);
@@ -837,14 +839,21 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   and S's own training before its h check. In the R4 pilot every structured arm (S, S-L, S−M, S−Π) finished
   none of its learning-rate runs, and the pilot stopped at stage 1 by its own rule. A diagnostic of S alone
   (pilot data, 200 iterations, learning rate 3 × 10⁻⁴; only failure counts were read, no loss) found the cause:
-  at h = 1, 18 of 200 training windows were skipped (above the 5 % limit) and 5 of 16 validation rollouts
+  at h = 1, 18 of 200 training iterations (each a batch of 8 windows) were skipped (above the 5 % limit) and 5 of 16 validation rollouts
   failed (the projection's SVD did not converge); at h = 2 and h = 4, none. R2 had found the same for h = 1 in
   the timing runs. Every pilot training run before h is chosen now uses a provisional h = 2, the value the
   ceiling was sized on (R2), for every arm alike; the h check still evaluates 1, 2 and 4 by its registered
   rule. The wall-clock per iteration, which sets U-long's iterations, is now measured at each h of the grid,
   and U-long uses A-primary's chosen h (it was measured at h = 1, not at the h the study runs). Decided from
-  failure counts only, with no arm's error seen. Phase 0's results stand; phases 1 to 4 are redone under
-  revision r5.
+  failure counts only, with no arm's error seen (the diagnostic computed S's validation loss in memory and
+  stored only whether it was finite). Every phase is redone under revision r5 (the revision enters every
+  stage hash); phase 0 reproduced every r4 value (K, d, decoders, τ_S).
+  An independent adversarial read of R5 (T12, 2026-11-29) found that the h check could still choose one step
+  per interval, which S, trained only at two, cannot be trained at. The grid of the h check (and of the
+  wall-clock) is therefore {2, 4} steps; if the check chooses 4 for any key, phases 1 to 3 are redone at 4;
+  a failed wall-clock measurement is recorded per h and arm rather than losing the others; and the collector
+  refuses a piece that used an autoencoder other than the collected one, and a cell refuses two different
+  copies of its autoencoder (the r4 and r5 phase-1 autoencoders were checked to be bit-identical).
 
 - **R6 (2026-11-29), the analysis specification.** Building the end-to-end analysis code from the result files to the
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts

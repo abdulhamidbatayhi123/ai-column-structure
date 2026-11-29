@@ -53,28 +53,33 @@ def pilot_key(system: str, material) -> str:
 
 
 def choose_h_steps(viol_rates: dict, stiff_ok: dict):
-    """h as RK4 steps per snapshot interval: {1, 2, 4} is {T/200, T/400, T/800} with 200 snapshots per
-    cycle; the largest h (fewest steps) with S's entropy-violation rate below 1e-4 of steps and the
-    near-dry stiffness check passed; None if none passes."""
+    """h as RK4 steps per snapshot interval (the grid is {2, 4}, p3b.pilot.pieces.H_STEPS_GRID): the largest h,
+    i.e. the fewest steps, at which S's entropy-violation rate is below 1e-4 of snapshot intervals and the
+    near-dry stiffness check passes; a failed rollout sets the rate to 1 (runs.h_check), so no rollout may fail.
+    None if none passes."""
     ok = [k for k in viol_rates if viol_rates[k] < H_RATE and stiff_ok.get(k, False)]
     return min(ok) if ok else None
 
 
 def iterations_ulong_at(iterations: int, wall_by_h: dict, h_steps: int) -> int:
-    """U-long's iterations from the wall-clock measured at the chosen h ({str(h): {arm: s per iteration}}; R5)."""
-    return iterations_ulong(iterations, wall_by_h[str(int(h_steps))])
+    """U-long's iterations from the wall-clock measured at the chosen h ({str(h): {arm: s per iteration}}; R5).
+    ValueError if the chosen h was not measured or S's or U's timing there failed (T12 M4)."""
+    w = wall_by_h.get(str(int(h_steps)))
+    if w is None or not all(isinstance(w.get(a), (int, float)) for a in ("S", "U")):
+        raise ValueError(f"no usable S and U wall-clock at h = {h_steps}: {w}")
+    return iterations_ulong(iterations, w)
+
+
+def redo_needed(h_steps: dict, provisional: int) -> list:
+    """The keys whose chosen h differs from the provisional h the pilot trained at before choosing it: for them
+    phases 1 to 3 are redone at the chosen h (PREREG 10; T12 M2). A key with no passing h (None) is not listed
+    here: that outcome is reported by the rule itself."""
+    return [k for k, h in h_steps.items() if h is not None and int(h) != int(provisional)]
 
 
 def iterations_ulong(iterations: int, wall_per_iter: dict) -> int:
     """U-long: U trained for the iterations that fit S's measured wall-clock (PREREG Section 3)."""
     return int(round(iterations * wall_per_iter["S"] / wall_per_iter["U"]))
-
-
-def choose_h(viol_rates: dict, stiff_ok: dict):
-    """The largest h in {T/200, T/400, T/800} with S's entropy-violation rate below 1e-4 of steps and
-    the near-dry stiffness check passed; None if none passes."""
-    ok = [h for h in viol_rates if viol_rates[h] < H_RATE and stiff_ok.get(h, False)]
-    return max(ok) if ok else None
 
 
 def tau_S_from(ref_production, floor: float) -> float:
