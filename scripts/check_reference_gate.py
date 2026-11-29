@@ -15,8 +15,16 @@ reference_gate.json:
 
 (the format p3b/stats/analysis.py reads; p3b.records). A criterion fails when it fails on any trajectory of the key
 (a NaN fails), and the criteria are named in the order of `checks`; a key with no stored trajectory fails with
-criterion "no stored trajectories". Exit code non-zero if any key failed. The record covers the
-per-file criteria of PREREG 5.3 only: the Paper 1 limit at N_z = 2048 and grid convergence are not per-file checks.
+criterion "no stored trajectories". Exit code non-zero if any key failed.
+
+The two study-level criteria of PREREG 5.3 follow the per-file ones (R6 item 20; `study_level`):
+- paper1_limit (system A keys): verify/results_v1_2048.json (verify/v1_large_grid.py): c_w = 0 reproduces Paper 1's
+  solver at N = 2048 within the file's own bounds (c, q, T);
+- grid_convergence (every key): results/timing_reference.json (scripts/time_reference.py, merge_timing.py): Paper 1's
+  grid_convergence criterion (the outlet change relative to its maximum, A also the outlet temperature relative to
+  its swing; the record's "value") <= 2 % (Paper 1's gate) on every recorded pair (N_z / 2, N_z) and (N_z, 2 N_z)
+  of the key's system and material, with N_z the study's grid (data_cost_decision N_z_A, N_z_B); no such pair fails.
+A missing file fails its criterion.
 """
 import glob
 import json
@@ -27,6 +35,52 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from p3b import gates  # noqa: E402
 
 NO_FILES = "no stored trajectories"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+TIMING = os.path.join(ROOT, "results", "timing_reference.json")
+V1 = os.path.join(ROOT, "verify", "results_v1_2048.json")
+GRID_TOL = 0.02                     # Paper 1's grid-convergence gate (docs/compute_3B.md, Section 3)
+PER_FILE = ("production", "closure_integ", "closure_stored", "rate_identity", "fine_production", "entropy_gate",
+            "floor_share")
+KEYS = ("A_MOF-303", "A_Al-fumarate", "B")
+
+
+def _read(path):
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        return json.load(f)
+
+
+def _paper1_limit_ok(v1) -> bool:
+    if not v1 or int(v1.get("N", 0)) != 2048:
+        return False
+    b = v1["bounds"]
+    vals = [(v1["max_rel_diff_c"], b["c"]), (v1["max_rel_diff_q"], b["q"]), (v1["max_abs_diff_T_K"], b["T_K"])]
+    return all(x == x and x <= bound for x, bound in vals)
+
+
+def _grid_ok(timing, key: str) -> bool:
+    if not timing:
+        return False
+    system, material = (key.split("_", 1) + [None])[:2]
+    nz = int(timing["data_cost_decision"][f"N_z_{system}"])
+    pairs = [g for g in timing.get("grid_convergence", ()) if g.get("system") == system
+             and g.get("material") == material and (g.get("N_fine"), g.get("N_coarse")) in ((nz, nz // 2), (2 * nz, nz))]
+    return bool(pairs) and all(g.get("value") is not None and g["value"] <= GRID_TOL for g in pairs)
+
+
+def study_level(keys=KEYS) -> dict:
+    """{key: [failed study-level criteria]}: paper1_limit (system A keys) and grid_convergence (module docstring)."""
+    timing, v1 = _read(TIMING), _read(V1)
+    out = {}
+    for key in keys:
+        failed = []
+        if key.startswith("A") and not _paper1_limit_ok(v1):
+            failed.append("paper1_limit")
+        if not _grid_ok(timing, key):
+            failed.append("grid_convergence")
+        out[key] = failed
+    return out
 
 
 def checks(f) -> list:
@@ -47,19 +101,20 @@ def checks(f) -> list:
 
 
 def record(root: str) -> dict:
-    """{key: "pass" | {"result": "fail", "criterion"}} over every stored trajectory of each key directory under root."""
+    """{key: "pass" | {"result": "fail", "criterion"}} over every stored trajectory of each key directory under root,
+    then the key's study-level criteria."""
     out = {}
-    for d in sorted(p for p in glob.glob(os.path.join(root, "*")) if os.path.isdir(p)):
+    dirs = sorted(p for p in glob.glob(os.path.join(root, "*")) if os.path.isdir(p))
+    study = study_level([os.path.basename(d) for d in dirs])
+    for d in dirs:
         files = sorted(glob.glob(os.path.join(d, "**", "*.npz"), recursive=True))
         failed = []
         for f in files:
             for name, _, good, _ in checks(f):
                 if not good and name not in failed:
                     failed.append(name)
-        order = [c for c in ("production", "closure_integ", "closure_stored", "rate_identity", "fine_production",
-                             "entropy_gate", "floor_share") if c in failed]
-        if not files:
-            order = [NO_FILES]
+        order = [c for c in PER_FILE if c in failed] if files else [NO_FILES]
+        order += study[os.path.basename(d)]
         out[os.path.basename(d)] = {"result": "fail", "criterion": ", ".join(order)} if order else "pass"
     return out
 
