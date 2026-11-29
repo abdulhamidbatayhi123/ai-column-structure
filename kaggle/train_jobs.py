@@ -56,12 +56,16 @@ def gate_jobs(cs, kind: str = "mlp", keys=None, kit_slug: str = KIT) -> dict:
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": jobs}
 
 
-def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT) -> dict:
-    """The second phase, built only after H3a passed (results/h3a_gate.json in the kit): one job per
+def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = None) -> dict:
+    """The second phase, built only after H3a's final record (results/h3a_gate.json in the kit): one job per
     cell and test set, depending on the cell's training job (its weights) and, for latent arms, its
     autoencoder job. The file carries those training and autoencoder jobs too (build_jobs): run_queue
     tracks producers within one jobs file only, and replays the finished ones from their downloads (the
-    last continuation of a resumed cell) without pushing them again (T8 fix review)."""
+    last continuation of a resumed cell) without pushing them again (T8 fix review).
+
+    H6 (kaggle/h6_jobs.py; R6 item 19) rides in the same file: its searches depend on their training and
+    autoencoder jobs, and are not gated on H3a or the decoder gate (the design scenarios are not a test set).
+    h6: None adds them when cs holds every H6 cell (the study's cell list), True requires that, False omits them."""
     from p3b.design import SET_SIZES
     from p3b.train.cells import DESIGN_NAME
     jobs = list(build_jobs(cs, kit_slug)["jobs"])
@@ -105,6 +109,12 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT) -> dict:
         jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 4, "alone": True, "depends_on": deps,
                      "commands": [["kaggle/train_chunk.py", "--cost", job_name(c), "--out", "OUT"]],
                      "expect": [f"{job_name(c)}_cost.json"]})
+    from kaggle.h6_jobs import h6_jobs
+    from p3b import h6 as _h6
+    have = {(c.arm, c.seed) for c in _h6.h6_cells(cs)}
+    full = all((a, s) in have for a in _h6.H6_ARMS for s in range(_h6.H6_SEEDS[a]))
+    if h6 or (h6 is None and full):
+        jobs += h6_jobs(cs)                              # raises if an H6 cell is missing (they are never removed)
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": jobs}
 
 
