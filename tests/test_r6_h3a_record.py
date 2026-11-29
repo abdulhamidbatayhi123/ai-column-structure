@@ -79,20 +79,16 @@ def test_floor_cell_uses_the_same_rule(study, tmp_path):  # noqa: F811
                    quick=QUICK)
 
 
-def test_records_cli_h3a_adds_a_key_and_refuses_a_pending_defect(tmp_path):
+def test_records_cli_h3a_refuses_a_hand_entered_record(tmp_path):
+    """Review M1 (c): the H3a record is derived from the flags (tests/test_h3a_derive.py); typing one is refused."""
     import subprocess
     import sys
     from pathlib import Path
     cli = str(Path(__file__).resolve().parent.parent / "scripts" / "records.py")
     out = tmp_path / "h3a_gate.json"
-    subprocess.run([sys.executable, cli, "h3a", "--out", str(out), "--key", "B", "--record", "pass"], check=True)
-    subprocess.run([sys.executable, cli, "h3a", "--out", str(out), "--key", KEY, "--record", "defect", "--fixes",
-                    *H3A_LADDER], check=True)
-    assert json.loads(out.read_text()) == {"B": {"record": "pass", "fixes": []}, KEY: DEFECT}
-    bad = subprocess.run([sys.executable, cli, "h3a", "--out", str(out), "--key", "B", "--record", "defect",
-                          "--fixes", "halve h"], capture_output=True, text=True)
-    assert bad.returncode != 0 and "pending" in bad.stderr
-    assert json.loads(out.read_text())["B"] == {"record": "pass", "fixes": []}     # unchanged
+    bad = subprocess.run([sys.executable, cli, "h3a", "--out", str(out), "--key", "B", "--record", "pass"],
+                         capture_output=True, text=True)
+    assert bad.returncode != 0 and "--derive" in bad.stderr and not out.exists()
 
 
 def test_records_cli_merges_cost_and_decoder_files(tmp_path):
