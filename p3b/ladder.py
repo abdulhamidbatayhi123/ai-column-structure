@@ -40,7 +40,8 @@ def config(arm: str, fixes, h_steps: int, kappa: float) -> dict:
     projected arms only; every other arm keeps the base values and no fixes)."""
     fixes = check(fixes) if arm in PROJECTED_ARMS else []
     kappa = None if kappa is None else float(kappa)
-    return {"fixes": fixes, "h_steps": int(h_steps) * (2 if "halve h" in fixes else 1),
+    h = None if h_steps is None else int(h_steps) * (2 if "halve h" in fixes else 1)   # None: not set (pilot pieces)
+    return {"fixes": fixes, "h_steps": h,
             "integrator": "discrete-gradient" if "discrete-gradient integrator" in fixes else "rk4",
             "kappa": kappa * KAPPA_FACTOR if (kappa is not None and "kappa x 10" in fixes) else kappa}
 

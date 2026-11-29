@@ -428,7 +428,7 @@ def _build(cell, pilot, q, ds, out_dir):
     width = widths[cell.arm]
     kind = "U" if cell.arm == "U-long" else cell.arm
     from p3b.ladder import config as ladder_config
-    lad = ladder_config(cell.arm, cell.ladder, pilot["h_steps"], pilot.get("kappa"))   # the cell's own fixes
+    lad = ladder_config(cell.arm, cell.ladder, pilot.get("h_steps"), pilot.get("kappa"))   # the cell's own fixes
     phys = _physics(cell.system, cell.material, ds)
     ae_meta, ae, lf, terms = None, None, None, None
     torch.manual_seed(cell.seed)

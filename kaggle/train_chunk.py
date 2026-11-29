@@ -85,6 +85,11 @@ def cell_pilot(c, pilot: dict, choice: dict | None = None, ladder: dict | None =
     return out
 
 
+def _with_ladder(c, p: dict, lad: dict) -> dict:
+    """The cell's pilot values with the key's H3a fixes (p3b.ladder.from_gate; U+proj and U+F+proj read them)."""
+    return dict(p, ladder=list(lad.get(pilot_key(c.system, c.material), [])))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
@@ -131,19 +136,19 @@ def main(argv=None):
         c = next(c for c in cells(lad) if c.arm in LEARNED_WITH_AE and ae_job_name(c) == name)
         with open(a.gate) as f:
             gate = json.load(f)
-        print(floor_cell(c, set_name, data_dir(c), a.out, cell_pilot(c, pilot, choice, lad), gate), flush=True)
+        print(floor_cell(c, set_name, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate), flush=True)
         return
     if a.decoder_ood:
         c = next(c for c in cells(lad) if c.arm in LEARNED_WITH_AE and ae_job_name(c) == a.decoder_ood)
         with open(a.gate) as f:
             gate = json.load(f)
-        print(decoder_ood_cell(c, data_dir(c), a.out, cell_pilot(c, pilot, choice, lad), gate), flush=True)
+        print(decoder_ood_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate), flush=True)
         return
     if a.cost:
         c = next(c for c in cells(lad) if job_name(c) == a.cost)
         with open(a.gate) as f:
             gate = json.load(f)
-        print(cost_cell(c, data_dir(c), a.out, cell_pilot(c, pilot, choice, lad), gate, weights_from=a.weights_from),
+        print(cost_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate, weights_from=a.weights_from),
               flush=True)
         return
     if a.evaluate:
@@ -151,11 +156,11 @@ def main(argv=None):
         c = next(c for c in cells(lad) if job_name(c) == name)
         with open(a.gate) as f:
             gate = json.load(f)
-        print(evaluate_cell(c, set_name, data_dir(c), a.out, cell_pilot(c, pilot, choice, lad), gate,
+        print(evaluate_cell(c, set_name, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate,
                             weights_from=a.weights_from), flush=True)
         return
     c = next(c for c in cells(lad) if job_name(c) == a.cell)
-    print(train_cell(c, data_dir(c), a.out, cell_pilot(c, pilot, choice, lad), deadline=deadline,
+    print(train_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), deadline=deadline,
                      resume_from=a.resume_from),
           flush=True)
 

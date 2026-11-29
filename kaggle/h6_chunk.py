@@ -67,7 +67,7 @@ def main(argv=None):
             nz = study_nz(cont, "A")
         print(h6.reference_job(a.reference, a.search_root, a.out, n_cycles, N_z=nz), flush=True)
         return
-    from kaggle.train_chunk import cell_pilot, data_dir
+    from kaggle.train_chunk import _with_ladder, cell_pilot, data_dir
     from p3b.train.cells import cells
     arm, seed, sc = a.search[0], int(a.search[1]), int(a.search[2])
     from p3b.ladder import from_gate
@@ -77,7 +77,7 @@ def main(argv=None):
     if arm in h6.LATENT:
         with open(a.decoder_choice) as f:
             choice = json.load(f)
-    print(h6.search_job(arm, seed, sc, a.out, cell_pilot(c, pilot, choice, lad), n_cycles, data_dir(c),
+    print(h6.search_job(arm, seed, sc, a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), n_cycles, data_dir(c),
                         a.weights_from), flush=True)
 
 
