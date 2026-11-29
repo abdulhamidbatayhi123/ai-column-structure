@@ -427,6 +427,7 @@ def test_r6_missing_optional_inputs(null_precise):
     assert t["H6"]["word"] == "NOT TESTABLE" and "h6_regret.json" in t["H6"]["reason"]
     assert {"file": "h6_regret.json"} in null_precise["missing"]
     assert {"file": "contingency.json"} in null_precise["missing"]
+    assert {"file": "cost.json"} in null_precise["missing"]          # review minor 1
 
 
 def test_r6_items_and_open_list(null_precise):
@@ -460,15 +461,16 @@ def test_r6_row_9_carries_h4_consistency(tmp_path):
 
 
 def test_r6_coarse_claims_exclusive_and_no_power_file(tmp_path):
-    """Item 11: C 5 % worse than S with equal throughput is both beaten by S and non-inferior to S; the
-    claims are exclusive and S's superiority wins. Item 9: without power.json the H4 margin is unknown, so H4
-    is NOT TESTABLE (row 11 with H1, H2 REFUTED)."""
+    """Item 11 with the review's M5 (changed expectation: 'useful' before M5): C 5 % worse than S with equal
+    throughput is non-inferior to S, and S is not superior to it by the registered margin 1.10, so the statement
+    is 'unnecessary'. Item 9: without power.json the H4 margin is unknown, so H4 is NOT TESTABLE (row 11 with
+    H1, H2 REFUTED)."""
     f = {k: {**{f"C@{g}": 1.05 for g in GRIDS["C"]}, "C+L": 1.05} for k in KEYS}
     same = {k: {"S": 10.0, **{f"C@{g}": 10.0 for g in GRIDS["C"]}, "C+L": 10.0} for k in KEYS}
     res = analyse(make_world(str(tmp_path / "excl"), factors=f, cost=same, power=False))
     p = res["systems"]["A_MOF-303"]
-    assert p["coarse"]["statement"] == "useful against the coarse solver"
-    assert p["coarse"]["noninferior_any"] is False
+    assert p["coarse"]["statement"] == "a coarse consistent solver makes the learned model unnecessary for this system"
+    assert p["coarse"]["superior_to_all"] is False and p["coarse"]["noninferior_any"] is True
     assert p["tests"]["H4"]["word"] == "NOT TESTABLE" and {"file": "power.json"} in res["missing"]
     assert p["headline"]["row"] == "11"
 

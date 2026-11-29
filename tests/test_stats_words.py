@@ -80,6 +80,34 @@ def test_h3b_word():
     assert h3b_word(0.01, 0.2, (0.05, 0.35)) == "SMALL"
     assert h3b_word(0.4, 0.0, (-0.2, 0.25)) == "REFUTED"
     assert h3b_word(0.2, 0.1, (-0.2, 0.4)) == "INCONCLUSIVE"
+    # review M4: SUPPORTED and SMALL also need (b), the 90 % interval's lower bound above 0
+    assert h3b_word(0.01, 0.4, (-0.05, 0.6)) == "INCONCLUSIVE"
+    assert h3b_word(0.01, 0.2, (0.0, 0.35)) == "INCONCLUSIVE"
+
+
+def _compose(carrying, h1, h2, cons, row="2"):
+    from p3b.stats.words import compose_headline
+    return compose_headline(row, carrying, h1, h2, [], cons, "unresolved against the coarse solver", "S BETTER", 1.10)
+
+
+def test_compose_headline_demotes_per_hypothesis():
+    """Review minor 7: a SUPPORTED carrying hypothesis keeps "pays" unless it is INCONSISTENT on the second
+    isotherm or on system B; a demoted one "helps in one setting" and is named with where it holds."""
+    both = {"H1": ("CONSISTENT", "CONSISTENT"), "H2": ("CONSISTENT", "INCONSISTENT")}
+    t = _compose(["H1", "H2"], "SUPPORTED", "SUPPORTED", both)
+    assert t.startswith("Structure pays in long-horizon stability; helps in one setting in data efficiency "
+                        "(data efficiency holds in system A (MOF-303), the second isotherm).")
+    alld = {"H1": ("INCONSISTENT", "CONSISTENT"), "H2": ("CONSISTENT", "INCONSISTENT")}
+    t = _compose(["H1", "H2"], "SUPPORTED", "SUPPORTED", alld)
+    assert t.startswith("Structure helps in one setting in long-horizon stability and data efficiency (stability "
+                        "holds in system A (MOF-303), system B; data efficiency holds in system A (MOF-303), the "
+                        "second isotherm).")
+    keep = {"H1": ("CONSISTENT", "PARTLY CONSISTENT"), "H2": ("NOT INFORMATIVE", "CONSISTENT")}
+    assert _compose(["H1", "H2"], "SUPPORTED", "SUPPORTED", keep).startswith(
+        "Structure pays in long-horizon stability and data efficiency.")
+    t = _compose(["H1"], "SUPPORTED", "REFUTED (REVERSED)", {"H1": ("INCONSISTENT", "INCONSISTENT")}, row="3")
+    assert t.startswith("Structure helps in one setting in long-horizon stability (stability holds in system A "
+                        "(MOF-303)), at a price in short-horizon accuracy + no data efficiency (REVERSED).")
 
 
 def test_compose_headline_without_qualifiers():

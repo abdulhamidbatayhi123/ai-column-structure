@@ -138,10 +138,19 @@ def test_regret_end_to_end_with_known_surfaces():
     assert rec["regret"]["U+F"]["0"] == pytest.approx(1.0 - truth(grid[60]) / 2.0)
     assert rec["optima"]["U"]["0"]["grid_index"] == worst
     assert all(0.0 <= r <= 1.0 for a in rec["regret"].values() for r in a.values())
-    # an arm whose every design failed has no optimum and no regret (recorded, never imputed)
+    # review M7 (changed expectation: it was None before): an arm whose every design failed has no optimum and
+    # the maximal regret 1, flagged; a failed reference run at an optimum stays missing (None)
     predictors["C"] = {0: lambda pts: np.full(len(pts), np.nan)}
     rec2 = h6.run_scenario(SCEN, predictors, _fake_reference(truth), n_cycles=3, material=MAT)
-    assert rec2["regret"]["C"]["0"] is None and rec2["optima"]["C"]["0"]["design"] is None
+    assert rec2["regret"]["C"]["0"] == 1.0 and rec2["optima"]["C"]["0"]["design"] is None
+    assert rec2["optima"]["C"]["0"]["no_finite_design"] is True
+    ref_ok = _fake_reference(truth)
+
+    def ref_fails_at_peak(point):                               # the reference fails at the perfect models' optimum
+        r = ref_ok(point)
+        return dict(r, ok=False, W_css=None) if h6._key(point) == h6._key(centre) else r
+    rec3 = h6.run_scenario(SCEN, predictors, ref_fails_at_peak, n_cycles=3, material=MAT)
+    assert rec3["regret"]["S"]["0"] is None and rec3["optima"]["S"]["0"].get("no_finite_design") is not True
     assert sum(b["source"] == "optimum" for b in rec2["benchmark"]) == 18
     # the floor-and-log statistic of R6 item 12 can be formed from the record
     from p3b.stats.words import h6_ratio

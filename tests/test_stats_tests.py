@@ -83,3 +83,13 @@ def test_holm_with_an_unreached_hypothesis():
     assert out["H2"] == (pytest.approx(0.05 / 1), False)        # level if step-down had continued
     out = holm({"a": 0.001, "b": 0.002}, alpha=0.05)
     assert out["a"][1] and out["b"][1]
+
+
+def test_tost_guards():
+    """Review minor 6: se = 0 decides by the mean against the margin (p 0 inside, 1 outside); n < 2 raises."""
+    inside = tost(np.full(10, 0.02), margin=np.log(1.10), alpha=0.05)
+    assert inside["equivalent"] and inside["p"] == 0.0
+    outside = tost(np.full(10, 0.2), margin=np.log(1.10), alpha=0.05)
+    assert not outside["equivalent"] and outside["p"] == 1.0
+    with pytest.raises(ValueError):
+        tost(np.array([0.01]), margin=np.log(1.10), alpha=0.05)
