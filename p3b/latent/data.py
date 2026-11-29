@@ -67,6 +67,30 @@ def outflow_temperature(out, raw):
     return torch.where(raw[..., 0] >= 0, out[..., 1], out[..., 0])
 
 
+def _check_reversals_on_snapshots(d, meta: dict, raw, path) -> None:
+    """System B's flow reverses at snapshot ns // 2 of every cycle and at every cycle's first snapshot. R4's two
+    outlet ends, `_inputs` (one input per interval), `release` and every balance residual rely on it: an interval's
+    inputs and outflow end hold over the whole interval (T10 L3). A reversal strictly inside an interval would book
+    that interval with the wrong inputs and end (its energy residual off by orders of magnitude), and the stored
+    direction port cannot show it, because the snapshots on both sides carry the right direction. Refuse a file whose
+    stored direction disagrees with the inputs at a snapshot, or whose half-cycles do not start on snapshots: cycle
+    c's first snapshot at c (t_charge + t_discharge), its snapshot ns // 2 at t_charge after that, to 1e-6 of the
+    shortest snapshot interval. (Proposed by Claude Science's T10 follow-up, 2026-11-26.)"""
+    t = np.asarray(d["t"], dtype=float)
+    ns = t.shape[1]
+    if ns % 2 or not np.array_equal(np.sign(np.asarray(raw)[..., 0]), np.sign(np.asarray(d["ports_cum"])[..., 3])):
+        raise ValueError(f"{path}: the stored flow direction (ports_cum[..., 3]) does not reverse at snapshot "
+                         f"{ns // 2} of every cycle; system B's flow reversals must fall on snapshots (R4)")
+    (_, t_c, _), (_, t_d, _) = meta["schedule"][:2]
+    t_c, t_d = float(t_c), float(t_d)
+    cycles = np.asarray(meta.get("cycles", range(t.shape[0])), dtype=float)
+    off = max(float(np.abs(t[:, 0] - cycles * (t_c + t_d)).max()), float(np.abs(t[:, ns // 2] - t[:, 0] - t_c).max()))
+    if off > 1e-6 * min(t_c, t_d) / (ns // 2):
+        raise ValueError(f"{path}: a flow reversal falls inside a snapshot interval (the half-cycle boundaries "
+                         f"miss the snapshots by up to {off:.3g} s); system B's flow reversals must fall on "
+                         "snapshots (R4)")
+
+
 def load_set(paths) -> Dataset:
     """Load equally shaped npz files of one system into float64 tensors."""
     X, raw, feat, t, metas, Nt, Et, W, wall = [], [], [], [], [], [], [], [], []
@@ -80,13 +104,8 @@ def load_set(paths) -> Dataset:
         nc, ns = ch.shape[:2]
         X.append(np.concatenate([ch.reshape(nc, ns, -1), out.reshape(nc, ns, -1)], axis=-1))
         r, f = _inputs(meta, nc, ns)
-        if meta["system"] == "B" and "ports_cum" in d.files:
-            # R4 assumes every flow reversal falls on a snapshot: the stored direction port must be the sign
-            # of the inputs' velocity at every snapshot (T10 review L3)
-            stored = d["ports_cum"][..., 3]
-            if not np.array_equal(np.sign(stored), np.where(r[..., 0] >= 0, 1.0, -1.0)):
-                raise ValueError(f"{p}: the stored flow direction disagrees with the inputs' direction at "
-                                 f"{int((np.sign(stored) != np.where(r[..., 0] >= 0, 1.0, -1.0)).sum())} snapshots")
+        if meta["system"] == "B":
+            _check_reversals_on_snapshots(d, meta, r, p)            # T10 L3 (Claude Science's check)
         raw.append(r)
         feat.append(f)
         t.append(d["t"].astype(float))

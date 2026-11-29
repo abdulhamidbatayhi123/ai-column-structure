@@ -630,7 +630,10 @@ torch 2.11.0, and it can change during the runs). A wheel kernel (`kaggle/env_wh
 pinned wheels once; every kernel mounts them, installs them offline before computing anything
 (`p3b/envcheck.py`), writes the versions it runs and its full `pip freeze` to `ENV.json` among its outputs,
 and stops if any pinned version differs. Kernel names carry the environment's tag, so a change of pins
-can never reuse an earlier result.
+can never reuse an earlier result. Reference-data kernels install the pins the same way (T10 review M2). The pilot's
+reference data were generated on 2026-11-17, before the pin, on the Kaggle image's own versions, which those
+kernels did not record (the image carried torch 2.11.0 when it was first checked, 2026-11-22). They serve only the
+pilot's choices; every confirmatory reference set is generated under the pins.
 
 **The ceiling: 1,300 Kaggle session hours** (pre-freeze revision R2, Section 12). The counted quantity:
 - every kernel version pushed for the study from the freeze commit on, as logged in
