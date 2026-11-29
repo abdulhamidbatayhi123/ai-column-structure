@@ -29,9 +29,12 @@ def _inputs(d):
     _write(d, "lr_runs.json", lr)
     _write(d, "curves.json", {"U": [[1000, 0.9111], [2000, 0.8111], [3000, 0.8011]],
                               "S": [[1000, 0.7222], [2000, 0.7122], [3000, 0.7102]]})
-    _write(d, "h_check.json", {"A_MOF-303": {"1": {"viol_rate": 5e-5, "stiff_ok": True},
-                                             "2": {"viol_rate": 1e-5, "stiff_ok": True}}})
-    _write(d, "wall_per_iter.json", {h: {"S": 2.0, "U": 0.5} for h in ("1", "2", "4")})   # per h (R5)
+    _write(d, "h_check.json", {"A_MOF-303": {"2": {"viol_rate": 5e-5, "stiff_ok": True},
+                                             "4": {"viol_rate": 1e-5, "stiff_ok": True}},
+                               "B": {"2": {"viol_rate": 1.0, "stiff_ok": True},
+                                     "4": {"viol_rate": 1e-5, "stiff_ok": True}}})
+    # per h (R5), different at each h so that U-long is seen to use the PRIMARY key's chosen h (2), not B's (4)
+    _write(d, "wall_per_iter.json", {"2": {"S": 2.0, "U": 0.5}, "4": {"S": 3.0, "U": 0.5}})
     _write(d, "threshold_inputs.json", {"A_MOF-303": {"floors": {"N": 1e-7, "E": 2e-7},
                                                       "ref_production": (-rng.exponential(1e-4, 100)).tolist(),
                                                       "g2": rng.lognormal(0, 1, 100).tolist(),
@@ -53,7 +56,7 @@ def test_output_has_exactly_the_section_10_keys(tmp_path, capsys):
     v = json.loads(out.read_text())
     assert set(v) == KEYS
     assert v["lr"] == {"U": 0.001, "S": 0.0003} and v["iterations"] == 3000
-    assert v["h_steps"] == {"A_MOF-303": 1} and v["K"] == {"A_MOF-303": 2}
+    assert v["h_steps"] == {"A_MOF-303": 2, "B": 4} and v["K"] == {"A_MOF-303": 2}
     assert v["decoder_gate_pilot"]["A_MOF-303"]["working"] == ["mlp", 24]
     assert v["iterations_ulong"] == 4 * v["iterations"]
     assert v["css"] == {"A_MOF-303": 7, "B": 4}

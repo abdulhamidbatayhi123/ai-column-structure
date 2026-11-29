@@ -226,10 +226,10 @@ def test_M13_wall_piece_times_every_latent_arm(monkeypatch, tmp_path):
     monkeypatch.setattr(pieces, "files", lambda *a: [])
     import p3b.latent.data as data
     monkeypatch.setattr(data, "load_set", lambda f: None)
-    monkeypatch.setattr(runs, "wall_per_iter", lambda makers, ds, **k: seen.setdefault("arms", sorted(makers)) and
-                        {a: 1.0 for a in makers})
+    monkeypatch.setattr(runs, "wall_per_iter", lambda makers, ds, **k: seen.setdefault("arms", set()).update(makers)
+                        or {a: 1.0 for a in makers})
     pieces.piece_wall(tmp_path, {}, tmp_path, {})
-    assert seen["arms"] == sorted(pieces.LATENT_ARMS)
+    assert sorted(seen["arms"]) == sorted(pieces.LATENT_ARMS)        # each arm timed on its own (T12 M4)
 
 
 # ---- helpers for final() --------------------------------------------------------------------------------
@@ -312,8 +312,9 @@ def test_wall_piece_also_times_one_thread_for_the_job_layout(monkeypatch, tmp_pa
     torch.set_num_threads(4)
     p = pieces.piece_wall(tmp_path, {}, tmp_path, {})
     obj = json.loads(open(p).read())
-    assert calls == [4, 4, 4, 1] and torch.get_num_threads() == 4      # each h of the grid, then one thread (R5)
-    assert set(obj["value"]) == {"1", "2", "4"} and all(v == 4.0 for by in obj["value"].values() for v in by.values())
+    n = len(pieces.LATENT_ARMS)                    # each arm on its own (T12 M4), at each h of {2, 4}, then one thread
+    assert calls == [4] * (2 * n) + [1] * n and torch.get_num_threads() == 4
+    assert set(obj["value"]) == {"2", "4"} and all(v == 4.0 for by in obj["value"].values() for v in by.values())
     assert all(v == 1.0 for v in obj["meta"]["used"]["timing_1_thread"].values())
 
 

@@ -45,11 +45,22 @@ def test_stage1_to_3_add_lr_iterations_and_h(tmp_path):
         _w(tmp_path, f"curve_{_tag(a)}.json", [[1000, 1.0], [2000, 0.5], [3000, 0.495]], s)
     s = collect.stage(2, tmp_path, s, keys=(KEY,))
     assert s["iterations"] == 3000
-    _w(tmp_path, f"s_{KEY}.json", {"h_check": {"1": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0},
-                                               "2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 0.5}},
-                                   "g2": [1.0], "defects_per_step": {"1": [0.0], "2": [0.0]}}, s)
+    _w(tmp_path, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0},
+                                               "4": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 0.5}},
+                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, s)
     s = collect.stage(3, tmp_path, s, keys=(KEY,))
-    assert s["h_steps"] == {KEY: 1}
+    assert s["h_steps"] == {KEY: 2}                 # the grid is {2, 4} (T12)
+
+
+def test_stage3_stops_for_a_redo_when_the_chosen_h_is_not_the_provisional_one(tmp_path):
+    """T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS = 2; if h = 4 is chosen, phases 1-3 are redone."""
+    import pytest
+    s = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}
+    _w(tmp_path, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0},
+                                               "4": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 0.5}},
+                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, s)
+    with pytest.raises(RuntimeError, match="redone"):
+        collect.stage(3, tmp_path, s, keys=(KEY,))
 
 
 def test_stage_values_are_chosen_values_only(tmp_path):

@@ -36,12 +36,15 @@ STRUCTURED = ("S", "S-L", "S-M", "S-Pi")
 PHASE_KEYS = (("d", "decoder", "K", "tau_S"), ("lr",), ("iterations",), ("h_steps",))
 # The revision of what the pieces compute (T8 RS-4, R1-4): it enters every stage hash, so every pilot kernel
 # name and every piece's recorded stage change with it, and outputs of an earlier revision are never
-# reused or collected. "r3": after R1 (the autoencoder's balance loss) and R3 (the regenerated pilot data).
-# Bump it whenever a revision changes what a piece computes.
+# reused or collected. "r5": after R4 (B's two-end outlet, the tau_S floor) and R5 (the pilot trains at a
+# provisional h before h is chosen). Bump it whenever a revision changes what a piece computes.
 PILOT_REVISION = "r5"
 # every pilot training run before h is chosen (phases 1 to 3): at 1 RK4 step per snapshot interval S's training
-# skips more than 5 % of its windows and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5)
+# skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5)
 PILOT_H_STEPS = 2
+# the h check's grid (RK4 steps per snapshot interval): h = 1 is not in it, since S cannot be trained there (R2, R5)
+# and S is trained only at PILOT_H_STEPS; if the check chooses another value, phases 1 to 3 are redone at it (T12)
+H_STEPS_GRID = (2, 4)
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
@@ -456,7 +459,7 @@ def piece_s(key: str, data_root, stage: dict, out, q: dict | None = None, deadli
         return _session_out(out, prefix, f"s-{key}", {"stopped_at": it, "state": {"it": it}}, fp, prev, used)
     if runs.too_many_skipped(hist, its):
         raise RuntimeError(f"S on {key}: more than 5 % of its training iterations were skipped; no h check")
-    hc = runs.h_check(arm, val, float(stage["tau_S"][key]), steps=q.get("h_steps_grid", (1, 2, 4)))
+    hc = runs.h_check(arm, val, float(stage["tau_S"][key]), steps=tuple(q.get("h_steps_grid", H_STEPS_GRID)))
     g2 = _kappa(key, 0, stage, ds, out, q, used)[1]
     value = {"h_check": {str(k): v for k, v in hc["h"].items()}, "g2": g2,
              "defects_per_step": {str(k): v for k, v in hc["defects_per_step"].items()},
@@ -475,12 +478,21 @@ def piece_wall(data_root, stage: dict, out, q: dict | None = None) -> str:
     makers = {a: (lambda a=a: make_arm(a, PRIMARY_KEY, 0, stage, ds, out, q, used)) for a in LATENT_ARMS}
     kw = dict(iterations=q.get("wall_iterations", 50), warmup=q.get("wall_warmup", 5),
               n_windows=q.get("n_windows", 8), n_steps=q.get("n_steps", 20))
-    # at the session's threads (the rule input), at every h of the grid: U-long uses the chosen h (R5)
-    res = {str(k): runs.wall_per_iter(makers, ds, h_steps=k, **kw) for k in q.get("h_steps_grid", (1, 2, 4))}
+    # at every h of the grid, each arm on its own: U-long uses the chosen h (R5); a failure of one (h, arm) is
+    # recorded as {"failed": reason} and does not lose the other values (T12 M4)
+    def per_arm(k):
+        row = {}
+        for a, mk in makers.items():
+            try:
+                row[a] = runs.wall_per_iter({a: mk}, ds, h_steps=k, **kw)[a]
+            except Exception as e:                          # noqa: BLE001 (recorded, never silently dropped)
+                row[a] = {"failed": f"{type(e).__name__}: {e}"}
+        return row
+    res = {str(k): per_arm(k) for k in q.get("h_steps_grid", H_STEPS_GRID)}
     threads = torch.get_num_threads()
     try:                                                        # one thread: whether four 1-thread jobs per
         torch.set_num_threads(1)                                # session beat one 4-thread job (job layout)
-        used["timing_1_thread"] = runs.wall_per_iter(makers, ds, h_steps=PILOT_H_STEPS, **kw)
+        used["timing_1_thread"] = per_arm(PILOT_H_STEPS)   # the same as res when the job has one thread
     finally:
         torch.set_num_threads(threads)
     return _write(out, "wall_per_iter.json", res, stage, q, used, seeds=[0])

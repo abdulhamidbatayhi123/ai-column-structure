@@ -77,12 +77,14 @@ def test_the_wall_clock_is_measured_at_every_h_of_the_grid(monkeypatch, tmp_path
     calls = []
     monkeypatch.setattr(pieces, "files", lambda *a, **k: [])
     monkeypatch.setattr("p3b.latent.data.load_set", lambda paths: "ds")
-    monkeypatch.setattr(runs, "wall_per_iter", lambda makers, ds, **k: calls.append(k["h_steps"]) or {"S": 2.0, "U": 1.0})
+    monkeypatch.setattr(runs, "wall_per_iter", lambda makers, ds, **k: calls.append(k["h_steps"])
+                        or {a: (2.0 if a == "S" else 1.0) for a in makers})
     written = {}
     monkeypatch.setattr(pieces, "_write", lambda out, name, value, *a, **k: written.setdefault("v", value))
     pieces.piece_wall("root", {}, str(tmp_path))
-    assert set(written["v"]) == {"1", "2", "4"} and written["v"]["2"] == {"S": 2.0, "U": 1.0}
-    assert {1, 2, 4} <= set(calls)
+    # the grid is {2, 4} since T12 (h = 1 cannot be trained); each arm is timed on its own
+    assert set(written["v"]) == {"2", "4"} and written["v"]["2"]["S"] == 2.0 and written["v"]["2"]["U"] == 1.0
+    assert {2, 4} <= set(calls)
 
 
 def test_u_long_uses_the_wall_clock_at_the_chosen_h():

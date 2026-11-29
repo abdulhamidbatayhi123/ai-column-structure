@@ -475,7 +475,7 @@ def main(argv=None):
           "training); alternative: one job per session, latent training at the four-thread cost (timing_arms.json)")
     out = {}
     for K in (1, 4):
-        for h in (1, 2, 4):
+        for h in (2, 4):                    # the h check's grid (T12); with different h per key, price at the largest step count
             n = need(t, a.iterations, h, K, a.n_css)
             c = need(t, a.iterations, h, K, a.n_css, reductions=REDUCTION_ORDER)
             out[(h, K)] = (n, c)

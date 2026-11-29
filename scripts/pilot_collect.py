@@ -25,6 +25,16 @@ from p3b.pilot.pieces import load_stage  # noqa: E402
 # every piece and autoencoder collected must have run under requirements.txt's pins (PREREG 11)
 ENV_PINS = envcheck.pins_from_requirements(os.path.join(ROOT, "requirements.txt"))
 DATA_ROOT = os.environ.get("P3B_PILOT_DATA", os.path.join(ROOT, "data", "pilot"))
+AE_DIR = os.path.join(ROOT, "results", "pilot_ae")
+
+
+def ae_hashes(ae_dir=AE_DIR) -> dict:
+    """{file: SHA-256} of the collected phase-1 autoencoders: every piece from stage 1 on must have used exactly
+    these (T12 M5). Empty before phase 1's autoencoders are collected."""
+    from p3b.pilot.pieces import _sha_file
+    if not os.path.isdir(ae_dir):
+        return {}
+    return {n: _sha_file(os.path.join(ae_dir, n)) for n in sorted(os.listdir(ae_dir)) if n.endswith(".pt")}
 
 
 def main(argv):
@@ -36,7 +46,8 @@ def main(argv):
         path = argv[3] if len(argv) > 3 else os.path.join(ROOT, "results", "pilot_stage.json")
         # after phase n > 0 the previous stage must be of the current pilot revision (T8 fix review, R1-4)
         prev = load_stage(path, n, required=True)
-        s = collect.stage(n, pieces_dir, prev, data_root=DATA_ROOT, env_pins=ENV_PINS)
+        s = collect.stage(n, pieces_dir, prev, data_root=DATA_ROOT, env_pins=ENV_PINS,
+                          ae_hashes=ae_hashes() if n > 0 else None)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w") as f:
             json.dump(s, f, indent=1, sort_keys=True)
@@ -48,7 +59,7 @@ def main(argv):
     elif cmd == "final":
         path = argv[3] if len(argv) > 3 else os.path.join(ROOT, "results", "pilot_stage.json")
         st = load_stage(path, 4, required=True)
-        for p in collect.final(argv[1], argv[2], st, data_root=DATA_ROOT, env_pins=ENV_PINS):
+        for p in collect.final(argv[1], argv[2], st, data_root=DATA_ROOT, env_pins=ENV_PINS, ae_hashes=ae_hashes()):
             print(os.path.basename(p))
     else:
         raise SystemExit(__doc__)
