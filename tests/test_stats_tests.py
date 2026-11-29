@@ -68,6 +68,13 @@ def test_tost():
     assert not tost(outside, margin=np.log(1.10), alpha=0.05)["equivalent"]
 
 
+def test_tost_rejects_at_p_equal_alpha():
+    """R6 item 1: every rejection is p <= level (as Holm), so a TOST run at alpha = its own p is EQUIVALENT."""
+    x = np.random.default_rng(7).normal(0.05, 0.2, size=48)
+    p = tost(x, margin=np.log(1.10), alpha=0.05)["p"]
+    assert tost(x, margin=np.log(1.10), alpha=p)["equivalent"]
+
+
 def test_holm_with_an_unreached_hypothesis():
     out = holm({"H1": 0.01, "H2": 0.04, "H4": 0.03}, alpha=0.05)
     # sorted: H1 0.01 <= 0.05/3 reject; H4 0.03 > 0.05/2 stop; H2 unreached

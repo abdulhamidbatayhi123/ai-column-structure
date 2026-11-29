@@ -49,8 +49,9 @@ def test_coarse_solver_statement():
     assert coarse_solver_statement(False, True) == \
         "a coarse consistent solver makes the learned model unnecessary for this system"
     assert coarse_solver_statement(False, False) == "unresolved against the coarse solver"
-    with pytest.raises(ValueError):
-        coarse_solver_statement(True, True)
+    # R6 item 11 (changed expectation: it raised before R6): the claims are exclusive, "unnecessary" needs S not
+    # shown superior to the non-inferior X, so superiority to every X leaves only "useful"
+    assert coarse_solver_statement(True, True) == "useful against the coarse solver"
 
 
 def test_consistency_table():
@@ -63,6 +64,30 @@ def test_consistency_table():
     assert consistency_h4("S WORSE", "EQUIVALENT") == "INCONSISTENT"
     assert consistency_h4("S WORSE", "S WORSE") == "CONSISTENT"
     assert consistency_h4("INCONCLUSIVE", "S WORSE") == "NOT INFORMATIVE"
+    # R6 item 18: NOT TESTABLE counts as INCONCLUSIVE in Section 7 (it gave INCONSISTENT before)
+    for w in ("EQUIVALENT", "S BETTER", "S WORSE", "NOT TESTABLE"):
+        assert consistency_h4("NOT TESTABLE", w) == "NOT INFORMATIVE"
+        assert consistency_h4(w, "NOT TESTABLE") == "NOT INFORMATIVE"
+        assert consistency("NOT TESTABLE", "SUPPORTED") == "NOT INFORMATIVE"
+
+
+def test_h3b_word():
+    """R6 item 7: SUPPORTED if p <= 0.05 and rho >= 0.3; SMALL if p <= 0.05 and rho < 0.3; REFUTED if the
+    90 % interval lies entirely below 0.3; INCONCLUSIVE otherwise."""
+    from p3b.stats.words import h3b_word
+    assert h3b_word(0.01, 0.5, (0.35, 0.7)) == "SUPPORTED"
+    assert h3b_word(0.05, 0.3, (0.1, 0.5)) == "SUPPORTED"
+    assert h3b_word(0.01, 0.2, (0.05, 0.35)) == "SMALL"
+    assert h3b_word(0.4, 0.0, (-0.2, 0.25)) == "REFUTED"
+    assert h3b_word(0.2, 0.1, (-0.2, 0.4)) == "INCONCLUSIVE"
+
+
+def test_compose_headline_without_qualifiers():
+    """R6 item 15: the replication's and B's rows are reported without qualifiers."""
+    from p3b.stats.words import compose_headline
+    text = compose_headline("2", ["H1"], "SUPPORTED", "SMALL", ["the constraint"], {"H1": ("CONSISTENT", "CONSISTENT")},
+                            "useful against the coarse solver", "S BETTER", 1.10, qualifiers=False)
+    assert text == "Structure pays in long-horizon stability."
 
 
 V = ["SUPPORTED", "SMALL", "REFUTED", "INCONCLUSIVE"]

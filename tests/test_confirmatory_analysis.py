@@ -53,11 +53,16 @@ def _dump(path, meta, rows):
 
 
 def make_world(root, factors=None, sigma=0.02, sigma_seed=0.0, seed=0, competence=None, drop=(), fail=None,
-               decoder=None, h3a="pass", cost=None, power=True, margin=1.10):
+               decoder=None, h3a="pass", cost=None, power=True, margin=1.10, drift=False, rh=False, ref=None,
+               extra=None):
     """Write a synthetic results directory. factors {key: {row arm: f}} multiplies every error of that
     arm (default 1); log error = log base_t + log f + sigma_seed * b[seed, arm] + sigma * z[t, seed, arm],
     capped at 0.5. competence {key: {arm: e}} sets that arm's validation e. drop: {(key, arm, size, seed)}
-    cells never written. fail: {(key, arm, size, seed): cycle} capped at 0.5 from that cycle on (long test)."""
+    cells never written. fail: {(key, arm, size, seed): cycle} capped at 0.5 from that cycle on (long test).
+    A factor's key may be (arm, size); its value f or (f_eps, f_e). drift: U's long-test rows carry
+    balance_drift_50 = eps_50 x (1 + 0.1 noise) (R6 item 7). rh: every long-test row carries RH_ads (0.20 to
+    0.60 by trajectory) and RH_step (0.256, Al-fumarate's step) (R6 item 13). ref: reference_gate.json
+    entries replacing "pass". extra: {file name: object} written at the top level."""
     os.makedirs(root, exist_ok=True)
     factors = factors or {}
     competence = competence or {}
@@ -80,10 +85,13 @@ def make_world(root, factors=None, sigma=0.02, sigma_seed=0.0, seed=0, competenc
                                              0 if c.size == "full" else 1])
                 b = sigma_seed * rng.standard_normal()
                 z = sigma * rng.standard_normal(n_t)
-                f = factors.get(key, {}).get(arm, 1.0)
+                fk = factors.get(key, {})
+                f = fk.get((arm, c.size), fk.get(arm, 1.0))
+                f_eps, f_e = f if isinstance(f, tuple) else (f, f)
+                rng_d = np.random.default_rng([seed, KEYS.index(key), 99, c.seed])
                 for t in range(n_t):
-                    eps = min(0.5, 0.02 * base[t] * f * math.exp(b + z[t]))
-                    e = min(0.5, 0.01 * base[t] * f * math.exp(b + z[t]))
+                    eps = min(0.5, 0.02 * base[t] * f_eps * math.exp(b + z[t]))
+                    e = min(0.5, 0.01 * base[t] * f_e * math.exp(b + z[t]))
                     if set_name == "validation" and arm in competence.get(key, {}):
                         e = competence[key][arm]
                     e_l, eps_l, failed = [e] * n_c, [eps] * n_c, None
@@ -95,6 +103,11 @@ def make_world(root, factors=None, sigma=0.02, sigma_seed=0.0, seed=0, competenc
                     rows.append({"arm": arm, "trajectory": t, "seed": c.seed, "set": set_name, "design_index": t,
                                  "e": e_l, "eps": eps_l, "failed_cycle": failed, "violations": {"N": 0, "E": 0, "S": 0},
                                  "flags": {"any_defect": 0}, "failure_reason": None})
+                    if drift and arm == "U" and set_name == "long_test":
+                        rows[-1]["balance_drift_50"] = eps_l[49] * (1 + 0.1 * rng_d.standard_normal())
+                    if rh and set_name == "long_test":
+                        rows[-1]["RH_ads"] = 0.20 + 0.40 * t / (n_t - 1)
+                        rows[-1]["RH_step"] = 0.256
             if set_name == "validation":
                 if c.arm in GRIDS or c.arm == "C+L":
                     continue
@@ -114,7 +127,7 @@ def make_world(root, factors=None, sigma=0.02, sigma_seed=0.0, seed=0, competenc
     with open(os.path.join(root, "h3a_gate.json"), "w") as f:
         json.dump({k: h3a for k in KEYS} if isinstance(h3a, str) else h3a, f)
     with open(os.path.join(root, "reference_gate.json"), "w") as f:
-        json.dump({k: "pass" for k in KEYS}, f)
+        json.dump({**{k: "pass" for k in KEYS}, **(ref or {})}, f)
     if power:
         with open(os.path.join(root, "power.json"), "w") as f:
             json.dump({"power": {h: {"0.8": {"power": 0.81}, "1.0": {"power": 0.01}} for h in ("H1", "H2", "H5")},
@@ -122,12 +135,15 @@ def make_world(root, factors=None, sigma=0.02, sigma_seed=0.0, seed=0, competenc
     if cost is not None:
         with open(os.path.join(root, "cost.json"), "w") as f:
             json.dump(cost, f)
+    for name, obj in (extra or {}).items():
+        with open(os.path.join(root, name), "w") as f:
+            json.dump(obj, f)
     return root
 
 
 def analyse(root):
     from p3b.stats.analysis import analyse as run
-    return run(root, draws=DRAWS)
+    return run(root, draws=DRAWS, n_perm=DRAWS)
 
 
 ALL_S = {"S": 0.5}
@@ -338,3 +354,120 @@ def test_reads_only_the_results_dir(tmp_path):
     assert _SEEN["paths"], "the hook saw no file access"
     outside = [p for p in _SEEN["paths"] if not os.path.realpath(p).startswith(base)]
     assert outside == []
+
+
+# ---- R6 (PREREG 6, Analysis specification, items 1-18) ------------------------------------------------------
+DEFECT = {"record": "defect", "fixes": ["halve h", "discrete-gradient integrator", "kappa x 10"]}
+OOD_FAIL = {"A_MOF-303": [{"field_nrmse": 0.031, "field_nrmse_per_field": [0.031, 0.01, 0.01], "outlet_c": 0.01,
+                           "outlet_T": 0.01, "balance_N": 0.004, "balance_E": 0.003, "passed": False}]}
+
+
+@pytest.fixture(scope="module")
+def r6_world(tmp_path_factory):
+    root = make_world(str(tmp_path_factory.mktemp("r6")), drift=True, rh=True,
+                      h3a={"A_MOF-303": DEFECT, "A_Al-fumarate": "pass", "B": "pass"},
+                      ref={"B": {"result": "fail", "criterion": "closure_stored"}},
+                      extra={"decoder_gate_ood.json": OOD_FAIL, "contingency.json": {"steps": [2]}})
+    return analyse(root)
+
+
+def test_r6_h3a_defect_record_opens_rows_8b(r6_world):
+    """Item 6: a final 'defect' record (fixes listed) is a valid H3a, and rows 8b/10b are evaluated."""
+    p = r6_world["systems"]["A_MOF-303"]
+    assert p["h3a"] == "defect" and p["h3a_fixes"] == DEFECT["fixes"]
+    assert p["headline"]["row"] == "8b"
+
+
+def test_r6_h3b_computed_from_balance_drift(r6_world):
+    """Item 7: Spearman rho of U's seed-averaged balance_drift_50 with its eps_50, one-sided permutation p,
+    90 % bootstrap interval over trajectories, words with the 0.3 threshold."""
+    h = r6_world["systems"]["A_MOF-303"]["tests"]["H3b"]
+    assert h["word"] == "SUPPORTED" and h["rho"] > 0.9 and h["p"] <= 0.05
+    assert h["n_traj"] == 48 and h["ci_level"] == 0.9 and h["ci"][0] > 0.3
+
+
+def test_r6_h3b_not_testable_without_drift(null_precise):
+    h = null_precise["systems"]["A_MOF-303"]["tests"]["H3b"]
+    assert h["word"] == "NOT TESTABLE" and "balance_drift_50" in h["reason"]
+
+
+def test_r6_h5_full_ood_decoder_check(r6_world, null_precise):
+    """Item 8: every 5.1 criterion on the OOD set, from decoder_gate_ood.json; NOT TESTABLE without it."""
+    h5 = r6_world["systems"]["A_MOF-303"]["tests"]["H5"]
+    assert h5["ood_decoder"]["passed"] is False and h5["interpretable"] is False
+    assert "not interpretable as a dynamics result" in h5["note"]
+    h5n = null_precise["systems"]["A_MOF-303"]["tests"]["H5"]
+    assert h5n["ood_decoder"]["word"] == "NOT TESTABLE" and h5n["interpretable"] == "NOT TESTABLE"
+
+
+def test_r6_reference_gate_failure_names_its_criterion(r6_world):
+    """Item 5: 'the reference gate failed: <criterion>'; the system's words count as NOT INFORMATIVE."""
+    b = r6_world["systems"]["B"]
+    assert b["headline"]["row"] == "1" and b["headline"]["sentence"] == "the reference gate failed: closure_stored"
+    assert r6_world["replication"]["H1"]["system B"] == "NOT INFORMATIVE"
+
+
+def test_r6_stratified_replication(r6_world, null_precise):
+    """Item 13: R-H1 and R-H2 by RH_ads below / at-or-above 1.2 x the step RH, from the rows."""
+    st = r6_world["systems"]["A_Al-fumarate"]["tests"]["stratified_by_RH"]
+    assert st["threshold_factor"] == 1.2
+    assert st["H1"]["below"]["n_traj"] == 13 and st["H1"]["above"]["n_traj"] == 35
+    assert set(st["H2"]["below"]) >= {"ratio", "ci90_ratio"}
+    assert null_precise["systems"]["A_Al-fumarate"]["tests"]["stratified_by_RH"]["word"] == "NOT TESTABLE"
+
+
+def test_r6_contingency_mismatch_is_an_error(r6_world):
+    """Item 14: contingency.json says step 2 (40 cycles) but 60 cycles are stored: an error in the output."""
+    assert any("contingency" in e and "cycles" in e for e in r6_world["errors"])
+
+
+def test_r6_missing_optional_inputs(null_precise):
+    """Item 9: an input file never produced makes the tests needing it NOT TESTABLE, listed by name."""
+    t = null_precise["systems"]["A_MOF-303"]["tests"]
+    assert t["H6"]["word"] == "NOT TESTABLE" and "h6_regret.json" in t["H6"]["reason"]
+    assert {"file": "h6_regret.json"} in null_precise["missing"]
+    assert {"file": "contingency.json"} in null_precise["missing"]
+
+
+def test_r6_items_and_open_list(null_precise):
+    items = null_precise["r6_items"]
+    assert len(items) == 25 and all(1 <= it["item"] <= 18 for it in items)
+    assert isinstance(null_precise["open"], list)
+    assert "ambiguities" not in null_precise
+
+
+def test_r6_descriptive_rows_have_no_qualifiers(decisive):
+    """Item 15: the replication's and B's rows are reported without qualifiers."""
+    for key in ("A_Al-fumarate", "B"):
+        hd = decisive["systems"][key]["headline"]
+        assert hd["registered"] is False
+        assert hd["sentence"] == "Structure pays in long-horizon stability and data efficiency."
+
+
+def test_r6_row_9_carries_h4_consistency(tmp_path):
+    """Item 16: rows 9 and 12 print H4's consistency words; item 10: attribution on H4's statistic."""
+    f = {k: {("S", "full"): (1.0, 0.5)} for k in KEYS}           # S better on e at full data only
+    res = analyse(make_world(str(tmp_path / "row9"), factors=f))
+    p = res["systems"]["A_MOF-303"]
+    assert (p["tests"]["H1"]["word"], p["tests"]["H2"]["word"], p["tests"]["H4"]["word"]) == \
+        ("REFUTED", "REFUTED", "S BETTER")
+    hd = p["headline"]
+    assert hd["row"] == "9"
+    assert hd["sentence"].startswith("Structure improves short-horizon accuracy but buys neither stability nor "
+                                     "data efficiency.")
+    assert "the constraint (H4)" in hd["sentence"]
+    assert "H4: second isotherm CONSISTENT, system B CONSISTENT" in hd["sentence"]
+
+
+def test_r6_coarse_claims_exclusive_and_no_power_file(tmp_path):
+    """Item 11: C 5 % worse than S with equal throughput is both beaten by S and non-inferior to S; the
+    claims are exclusive and S's superiority wins. Item 9: without power.json the H4 margin is unknown, so H4
+    is NOT TESTABLE (row 11 with H1, H2 REFUTED)."""
+    f = {k: {**{f"C@{g}": 1.05 for g in GRIDS["C"]}, "C+L": 1.05} for k in KEYS}
+    same = {k: {"S": 10.0, **{f"C@{g}": 10.0 for g in GRIDS["C"]}, "C+L": 10.0} for k in KEYS}
+    res = analyse(make_world(str(tmp_path / "excl"), factors=f, cost=same, power=False))
+    p = res["systems"]["A_MOF-303"]
+    assert p["coarse"]["statement"] == "useful against the coarse solver"
+    assert p["coarse"]["noninferior_any"] is False
+    assert p["tests"]["H4"]["word"] == "NOT TESTABLE" and {"file": "power.json"} in res["missing"]
+    assert p["headline"]["row"] == "11"
