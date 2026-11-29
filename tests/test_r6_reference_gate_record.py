@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ["production", "closure_integ", "closure_stored", "rate_identity", "fine_production", "entropy_gate",
-         "floor_share"]
+NAMES = ["production", "closure_integ", "closure_stored", "rate_identity", "fine_production", "entropy_gate"]
+# floor_share is reported, not a criterion (PREREG 5.3: "with the share below it reported"; review M6)
 
 
 def _crg(monkeypatch):
@@ -99,10 +99,20 @@ def test_a_key_without_trajectories_fails(monkeypatch, tmp_path):
 def test_a_nan_fails_its_criterion(monkeypatch, tmp_path):
     mod = _crg(monkeypatch)
     _fake(mod, monkeypatch)
-    monkeypatch.setattr(mod.gates, "floor_share", lambda f: float("nan"))
-    monkeypatch.setattr(mod.gates, "rate_identity_max", lambda f: 1.0)
+    monkeypatch.setattr(mod.gates, "rate_identity_max", lambda f: float("nan"))
     rec = mod.record(str(_tree(tmp_path)))
-    assert rec["B"] == {"result": "fail", "criterion": "rate_identity, floor_share"}
+    assert rec["B"] == {"result": "fail", "criterion": "rate_identity"}
+
+
+def test_floor_share_is_reported_not_failed(monkeypatch, tmp_path):
+    mod = _crg(monkeypatch)
+    _fake(mod, monkeypatch)
+    monkeypatch.setattr(mod.gates, "floor_share", lambda f: 0.5 if "long_test" in str(f) else 0.02)
+    out = tmp_path / "reference_gate.json"
+    rec = mod.write_record(str(_tree(tmp_path)), str(out))
+    assert rec == {"A_MOF-303": "pass", "B": "pass"}
+    info = json.loads((tmp_path / "reference_gate_info.json").read_text())
+    assert info == {"A_MOF-303": {"floor_share_max": 0.5, "n_files": 2}, "B": {"floor_share_max": 0.02, "n_files": 1}}
 
 
 def test_cli_record_mode(monkeypatch, tmp_path):
