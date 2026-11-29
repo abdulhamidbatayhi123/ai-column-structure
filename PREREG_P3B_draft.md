@@ -564,6 +564,23 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
 17. **Secondary contrasts** print the ratio exp(HL) with its 90 % pigeonhole interval, on H1's, H2's and H4's
     statistics wherever both arms have cells.
 18. A verdict that is NOT TESTABLE counts as INCONCLUSIVE in the consistency tables of Section 7.
+19. **H6's search** (`p3b/h6.py`). The 6 × 6 × 5 grid spans the closed training box of (α, β, T_des) with its end
+    points (numpy linspace). Every arm and the reference run each design for A-primary's pilot cyclic-steady-state
+    cycle count, and W_CSS is the W of the last cycle; no steady-state rule is applied to a learned rollout. An
+    arm's W comes from its own outlet, scored as in the evaluation (trapezoid rule, left rectangle for the last
+    interval); the reference's from its exact ports. Productivity is W_CSS/(t_A + t_D) with t_A + t_D = α t_st
+    (1 + β). The argmax is the first of the largest finite values in grid order; failed designs are skipped, and an
+    arm with no usable design has no optimum and a missing regret (item 9). The 20 Sobol points per scenario are
+    the first 20 of a scrambled Sobol sequence with seed 310200 + the scenario index. C is run at 32 cells (one
+    run, being deterministic) and C+L by its own implicit integrator at the pilot's K. The benchmark simulates
+    identical designs once; a failed reference run has no productivity.
+20. **Records written by the pipeline** (`p3b/records.py`): the H3a record is "pass", or "defect" with the fixes
+    applied in ladder order (all three for a final defect); the reference gate record lists every failed
+    criterion of 5.3, including the Paper 1 limit and grid convergence; the batched throughput is measured by a
+    job of its own, alone on an idle 4-thread session (Section 5), never packed with others.
+21. **H3b's balance drift** is the sum over the steps of cycle 50 of the absolute per-step residual of Section 5
+    (the signed sum is stored beside it and not used); RH_step, which bounds the RH_ads strata of item 13, is the
+    step position of the material's fitted isotherm at the trajectory's T_ads (`p3b.materials.step_rh`).
 
 ## 7. Replication and generality words
 
@@ -859,8 +876,8 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts
   pair, the bootstrap seed, the competence gate's set, H3b's words for a correlation, the coarse-solver test, missing
   results, and others) and one contradiction with the code: the test sets opened only after H3a passed, yet rows
-  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification) and in
-  `p3b/stats/analysis.py`; the two claims of the coarse-solver statement are made mutually exclusive; test sets
+  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification, items 1 to 21) and in
+  `p3b/stats/analysis.py`, `p3b/records.py` and `p3b/h6.py` (H6 had no driver); the two claims of the coarse-solver statement are made mutually exclusive; test sets
   open after H3a's final record, pass or defect. Decided on synthetic results only, before any arm's error was
   seen; the pilot is unaffected.
 

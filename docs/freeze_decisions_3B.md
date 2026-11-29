@@ -244,7 +244,7 @@ way: no writer for the reference-gate record, the batched throughput, H6's regre
 row, or the full decoder check on the OOD set; `words.consistency_h4` called a NOT TESTABLE verdict INCONSISTENT; and
 `tests.tost` rejected at p < α while Holm rejects at p ≤ α.
 
-**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 18).** Each open choice is fixed there; the
+**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 21; items 19 to 21 after the H6 driver and the record writers were built).** Each open choice is fixed there; the
 choices follow the reading the PREREG text supports best and, where two readings were possible, the more conservative
 one (an untestable hypothesis keeps p = 1 and k; the coarse-solver claims are exclusive, the "unnecessary" claim
 needing S not shown superior). New thresholds were set only where the PREREG named words without a rule: H3b's
