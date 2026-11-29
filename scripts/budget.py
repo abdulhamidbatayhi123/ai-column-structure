@@ -377,6 +377,9 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
         else:
             cpu = _solver_set_hours(t, arm, key, "long_test", K)
             hrs = cpu / COST_WORKERS + cpu / SETS[key]["long_test"][0]
+        if hrs > SESSION_WORK_H:                    # cells.cost_cell cannot resume across sessions (review minor 10)
+            raise ValueError(f"the cost job of {arm} ({key}) needs {hrs:.1f} h: it does not fit one Kaggle session "
+                             f"({SESSION_WORK_H:g} h of work)")
         add("cost", 3, {"cost measurement": hrs}, alone=True, key=key, arm=arm)
     # H6: per scenario, each latent model's search (180 designs batched), C's and each C+L seed's, and the
     # reference checks of the 20 Sobol points and the arms' optima, to the cyclic steady state
@@ -392,6 +395,33 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
         add("H6", 3, {"H6 searches and reference checks":
                       (H6["sobol"] + sum(H6["seeds"].values())) * n_css * _ref_s(t, P_KEY) / 3600})
     return js
+
+
+LADDER_RETRAINED = ("S", "S-M", "S-Pi", "S-L")              # p3b.ladder.RETRAINED
+DG_FACTOR = 5.0          # the discrete-gradient step per RK4 step: formulation 5.4, "roughly 3 to 5 times", upper end
+
+
+def ladder_contingency(t: dict, cs: list, iterations: int, h: int) -> dict:
+    """The retraining the H3a ladder could add (review M1; a contingency line, not in the base total), in one-run CPU
+    hours per fix level, if every key needed it: level n retrains every cell of the retrained arms (sensitivity
+    cells included: they are projected arms too) with its validation sets, and re-evaluates every projected twin
+    (U+proj, U+F+proj) on the validation sets. Assumptions: "halve h" doubles the RK4 steps (the training and
+    rollout cost at 2 h, linear in h through the measured h = 1 and 2); the discrete-gradient step costs DG_FACTOR
+    RK4 steps (levels 2 and 3); kappa x 10 costs nothing extra (level 3 = level 2)."""
+    levels = {}
+    for n in (1, 2, 3):
+        h_eff, f = 2 * h, (DG_FACTOR if n >= 2 else 1.0)
+        tot = 0.0
+        for c in cs:
+            if c["arm"] in LADDER_RETRAINED:
+                tot += f * _s_per_iteration(t, c["arm"], h_eff) * iterations / 3600
+                tot += f * sum(_set_hours(t, c["key"], s, h_eff, c["arm"]) for s in VALIDATION)
+            if c["also"]:
+                tot += f * c["also"] * sum(_set_hours(t, c["key"], s, h_eff, "S") for s in VALIDATION)
+        levels[n] = tot
+    return {"levels": levels, "total": sum(levels.values()),
+            "assumptions": f"every key needs every fix; 2 x the RK4 steps from level 1; the discrete-gradient step "
+                           f"{DG_FACTOR:g} x an RK4 step from level 2 (formulation 5.4: 3 to 5 x); kappa x 10 free"}
 
 
 def packed_sessions(js: list, slowdown: float, startup_s: float = STARTUP_S, size: int = 4) -> dict:
@@ -439,7 +469,8 @@ def need(t: dict, iterations: int, h: int, K: int, n_css: int = 13, startup_s: f
     single["training_hours"] = sum(j["blocks"].get("training, latent arms", 0.0) for j in js4)
     return {"iterations": iterations, "h": h, "K": K, "n_css": n_css, "reductions": list(reductions),
             "blocks": blocks, "total_run_hours": sum(b["hours"] for b in blocks.values()), "jobs": len(js),
-            "packed": packed_sessions(js, t.get("pack_slowdown", 1.0), startup_s), "single": single}
+            "packed": packed_sessions(js, t.get("pack_slowdown", 1.0), startup_s), "single": single,
+            "ladder_contingency": ladder_contingency(t, cs, iterations, h)}
 
 
 def load_inputs(results: str) -> dict:
@@ -514,8 +545,13 @@ def main(argv=None):
             out[(h, K)] = (n, c)
             print(f"\nh = {h}, K = {K} ({n['jobs']} jobs):")
             for name, b in n["blocks"].items():
-                print(f"  {name:38s} {b['hours']:8.1f} h")
+                v = b["hours"]                              # small blocks (the decoder check) with their digits
+                print(f"  {name:38s} {v:8.1f} h" if v >= 0.1 else f"  {name:38s} {v:8.4f} h")
             print(f"  {'total, one-run CPU hours':38s} {n['total_run_hours']:8.1f} h")
+            lc = n["ladder_contingency"]
+            per = ", ".join(f"{lc['levels'][k]:.1f}" for k in (1, 2, 3))
+            print(f"  {'H3a ladder retraining (contingency)':38s} {lc['total']:8.1f} h, not in the total "
+                  f"(levels 1-3: {per} h; {lc['assumptions']})")
             for lay, label in (("packed", "packed four per session"), ("single", "one job per session")):
                 print(f"  session hours, {label:24s} {n[lay]['session_hours']:8.1f} h ({n[lay]['sessions']} sessions, "
                       f"{n[lay]['kernels']} kernels); core after every reduction {c[lay]['session_hours']:8.1f} h")
