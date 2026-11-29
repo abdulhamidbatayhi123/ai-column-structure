@@ -32,11 +32,11 @@ def drift_cycle(n_stored: int):
     return DRIFT_CYCLE if n_stored >= DRIFT_CYCLE else H1_CYCLE_CUT.get(int(n_stored))
 
 
-def cycle_drift(r, scale, ns: int, cycle):
-    """Balance drift of one trajectory (R6 item 7): its per-interval residuals r (interval i belongs to cycle
-    i // ns + 1, as in the violation counts) summed, signed, over the ns intervals of `cycle` (1-based) and divided
-    by that cycle's normaliser `scale`; None if the cycle is not covered in full or any of its residuals is not
-    finite (a failed step)."""
+def cycle_drift(r, scale, ns: int, cycle, absolute: bool = True):
+    """Balance drift of one trajectory (R6 items 7 and 21): the absolute values of its per-interval residuals r
+    (interval i belongs to cycle i // ns + 1, as in the violation counts) summed over the ns intervals of `cycle`
+    (1-based) and divided by that cycle's normaliser `scale` (absolute=False: the signed sum, stored beside it and
+    not used); None if the cycle is not covered in full or any of its residuals is not finite (a failed step)."""
     if r is None or cycle is None:
         return None
     lo, hi = (int(cycle) - 1) * ns, int(cycle) * ns
@@ -45,7 +45,7 @@ def cycle_drift(r, scale, ns: int, cycle):
     seg = r[lo:hi]
     if not bool(torch.isfinite(seg).all()):
         return None
-    return float(seg.sum() / scale)
+    return float((seg.abs() if absolute else seg).sum() / scale)
 
 
 def step_residuals(lf, z_prev, z_new, stages, h, raw) -> dict:
