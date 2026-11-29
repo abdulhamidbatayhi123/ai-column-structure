@@ -22,6 +22,30 @@ from p3b.latent.integrate import stage_quadrature
 
 FACTOR = 10.0
 PCT = 99.9
+DRIFT_CYCLE = 50                 # H3b's cycle (PREREG 6, R6 item 7)
+H1_CYCLE_CUT = {40: 30}          # PREREG 2, contingency step 2: a 40-cycle long test puts H1 at cycle 30
+
+
+def drift_cycle(n_stored: int):
+    """The cycle of the balance drift (R6 item 7): 50 when stored, else the H1 cycle of the contingency (30 for a
+    40-cycle long test), else None."""
+    return DRIFT_CYCLE if n_stored >= DRIFT_CYCLE else H1_CYCLE_CUT.get(int(n_stored))
+
+
+def cycle_drift(r, scale, ns: int, cycle):
+    """Balance drift of one trajectory (R6 item 7): its per-interval residuals r (interval i belongs to cycle
+    i // ns + 1, as in the violation counts) summed, signed, over the ns intervals of `cycle` (1-based) and divided
+    by that cycle's normaliser `scale`; None if the cycle is not covered in full or any of its residuals is not
+    finite (a failed step)."""
+    if r is None or cycle is None:
+        return None
+    lo, hi = (int(cycle) - 1) * ns, int(cycle) * ns
+    if len(r) < hi:
+        return None
+    seg = r[lo:hi]
+    if not bool(torch.isfinite(seg).all()):
+        return None
+    return float(seg.sum() / scale)
 
 
 def step_residuals(lf, z_prev, z_new, stages, h, raw) -> dict:

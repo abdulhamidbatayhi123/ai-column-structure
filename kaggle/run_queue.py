@@ -259,9 +259,10 @@ def pack_jobs(jobs: list, size: int = 4) -> list:
     """Command jobs packed `size` to a kernel, by dependency level (a pack never waits for itself), in the
     jobs' order. Each member keeps its commands, writing into OUT/<member>, and its expected files under
     <member>/; the pack depends on the member jobs outside it that its members need, and is resumable
-    when any member is. Chunk jobs pass through unchanged."""
+    when any member is. Chunk jobs, and command jobs marked "alone" (the cost jobs: an idle session of their own,
+    PREREG 5), pass through unchanged."""
     import hashlib
-    cmd = [j for j in jobs if "commands" in j]
+    cmd = [j for j in jobs if "commands" in j and not j.get("alone")]
     names = {j["name"] for j in cmd}
     by = {j["name"]: j for j in cmd}
     level = {}
@@ -291,7 +292,7 @@ def pack_jobs(jobs: list, size: int = 4) -> list:
                           "commands": [c for m in members for c in m["commands"]],
                           "expect": [e for m in members for e in m["expect"]], "depends_on": deps,
                           "resumable": any(m["resumable"] for m in members)})
-    return [j for j in jobs if "commands" not in j] + packs
+    return [j for j in jobs if "commands" not in j or j.get("alone")] + packs
 
 
 def has_file(d: str, rel: str) -> bool:

@@ -101,7 +101,7 @@ def test_floor_cell_needs_the_h3a_gate_and_the_study_autoencoder(fstudy, ae_inpu
     cell = Cell("S", "A", "MOF-303", "full", 0)
     with pytest.raises(PermissionError, match="H3a"):
         floor_cell(cell, "long_test", str(fstudy), str(tmp_path / "a"), dict(_cp(), ae_input_root=str(ae_input)),
-                   {KEY: "defect"}, quick=QUICK)
+                   {KEY: "pending"}, quick=QUICK)
     empty = tmp_path / "empty"
     empty.mkdir()
     with pytest.raises(FileNotFoundError, match="autoencoder"):          # never trains one, even in quick runs

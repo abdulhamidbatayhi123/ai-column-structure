@@ -16,4 +16,6 @@ def test_every_confirmatory_jobs_file_is_one_thread_and_packed_four_per_session(
     cs = cells()
     for spec_ in (tj.build_jobs(cs), tj.gate_jobs(cs), tj.evaluation_jobs(cs)):
         assert spec_["pack"] == 4
-        assert spec_["jobs"] and all(j["threads"] == 1 for j in spec_["jobs"])
+        # except the cost jobs (R6 item 11): PREREG 5 measures cost alone in an idle session on 4 threads
+        assert spec_["jobs"] and all(j["threads"] == 1 for j in spec_["jobs"] if not j.get("alone"))
+        assert all(j["threads"] == 4 and "--cost" in j["commands"][0] for j in spec_["jobs"] if j.get("alone"))

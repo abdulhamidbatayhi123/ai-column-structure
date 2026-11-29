@@ -88,6 +88,23 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT) -> dict:
                          "set": f"{ae}-floor-{set_name.replace('_', '')}", "threads": 1, "depends_on": [ae],
                          "commands": [["kaggle/train_chunk.py", "--floor", ae, set_name, "--out", "OUT"]],
                          "expect": [f"{ae}_floor_{set_name}.json"]})
+    # H5's decoder check (PREREG 5.1 on the OOD set with the study autoencoders; R6 item 8): one job per full-data
+    # study autoencoder of a key with an OOD set; p3b.records merges them into decoder_gate_ood.json
+    for ae, c in floors.items():
+        if c.size == "full" and (DESIGN_NAME[(c.system, c.material)], "ood") in SET_SIZES:
+            jobs.append({"name": f"{ae}-decood", "system": "evaluate", "set": f"{ae}-decood", "threads": 1,
+                         "depends_on": [ae], "commands": [["kaggle/train_chunk.py", "--decoder-ood", ae, "--out", "OUT"]],
+                         "expect": [f"{ae}_decoder_gate_ood.json"]})
+    # the cost of every arm (PREREG 5, Cost; R6 item 11): once per system, material and arm, on the full-data seed-0
+    # cell's final weights, alone in an idle session on 4 threads (never packed); p3b.records merges cost.json
+    for c in cs:
+        if "|" in c.arm or c.size != "full" or c.seed != 0                 or (DESIGN_NAME[(c.system, c.material)], "long_test") not in SET_SIZES:
+            continue
+        n = f"{job_name(c)}-cost"
+        deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
+        jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 4, "alone": True, "depends_on": deps,
+                     "commands": [["kaggle/train_chunk.py", "--cost", job_name(c), "--out", "OUT"]],
+                     "expect": [f"{job_name(c)}_cost.json"]})
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": jobs}
 
 
