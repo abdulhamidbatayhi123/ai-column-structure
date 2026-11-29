@@ -17,18 +17,19 @@ def test_the_ladder_is_the_registered_one_in_order():
     assert H3A_LADDER == ("halve h", "discrete-gradient integrator", "kappa x 10")
 
 
-@pytest.mark.parametrize("value", ["pass", "defect", {"record": "pass", "fixes": []},
+@pytest.mark.parametrize("value", ["pass", {"record": "pass", "fixes": []},
                                    {"record": "pass", "fixes": ["halve h"]},
                                    {"record": "pass", "fixes": list(H3A_LADDER)}, DEFECT])
 def test_final_records_open_the_test_sets(value):
     rec = h3a_final({KEY: value}, KEY)
     assert rec["record"] in ("pass", "defect")
-    assert rec["fixes"] is None if isinstance(value, str) else rec["fixes"] == value["fixes"]
+    assert rec["fixes"] == ([] if isinstance(value, str) else value["fixes"])       # bare "pass": no fix
 
 
 @pytest.mark.parametrize("value, why", [
     (None, "no H3a record"),
     ("pending", "not final"),
+    ("defect", "whole ladder"),                               # review M2: a bare defect lists no fixes
     ({"record": "pending", "fixes": ["halve h"]}, "not final"),
     ({"record": "defect", "fixes": ["halve h"]}, "pending"),  # fixes 2 and 3 still to apply
     ({"record": "defect", "fixes": ["kappa x 10", "halve h", "discrete-gradient integrator"]}, "order"),
@@ -48,8 +49,10 @@ def test_writer_validates_and_round_trips(tmp_path):
     assert doc == {KEY: DEFECT, "B": {"record": "pass", "fixes": []}}
     with pytest.raises(PermissionError):
         write_h3a_gate(tmp_path / "bad.json", {KEY: {"record": "defect", "fixes": []}})
-    write_h3a_gate(tmp_path / "bare.json", {KEY: "defect"})                # an older bare record is kept as is
-    assert json.loads((tmp_path / "bare.json").read_text()) == {KEY: "defect"}
+    with pytest.raises(PermissionError, match="whole ladder"):
+        write_h3a_gate(tmp_path / "bare.json", {KEY: "defect"})
+    write_h3a_gate(tmp_path / "pass.json", {KEY: "pass"})                  # a bare "pass" is kept as is
+    assert json.loads((tmp_path / "pass.json").read_text()) == {KEY: "pass"}
     assert not (tmp_path / "bad.json").exists()
 
 
@@ -64,8 +67,8 @@ def test_evaluate_cell_opens_on_a_final_defect_and_refuses_a_pending_one(study, 
     doc = json.loads(out.read_text())
     assert {r["set"] for r in doc["rows"]} == {"test"}
     assert doc["meta"]["h3a"] == DEFECT                         # the record the set was opened under
-    out = evaluate_cell(c, "test", str(study), str(tmp_path), _cp(), gate={KEY: "defect"}, quick=QUICK)
-    assert json.loads(out.read_text())["meta"]["h3a"] == {"record": "defect", "fixes": None}
+    with pytest.raises(PermissionError, match="whole ladder"):
+        evaluate_cell(c, "test", str(study), str(tmp_path), _cp(), gate={KEY: "defect"}, quick=QUICK)
 
 
 def test_floor_cell_uses_the_same_rule(study, tmp_path):  # noqa: F811
