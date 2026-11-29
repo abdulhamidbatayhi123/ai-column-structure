@@ -1,0 +1,184 @@
+{
+ "kit_slug": "abdulhamidbatayhi/p3b-reference-kit",
+ "nz": 0,
+ "env": {
+  "kernel": "p3b-env-fa681caa",
+  "pins": {
+   "numpy": "2.4.6",
+   "scipy": "1.17.1",
+   "torch": "2.12.0+cpu"
+  }
+ },
+ "jobs": [
+  {
+   "name": "p3b-timing-r3-a-mof-303-centre-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-a-mof-303-centre-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "A",
+     "--material",
+     "MOF-303",
+     "--nz",
+     "512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "centre",
+     "--out",
+     "OUT/timing_A_MOF-303_centre.json"
+    ]
+   ],
+   "expect": [
+    "timing_A_MOF-303_centre.json"
+   ]
+  },
+  {
+   "name": "p3b-timing-r3-a-mof-303-corner-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-a-mof-303-corner-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "A",
+     "--material",
+     "MOF-303",
+     "--nz",
+     "512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "corner",
+     "--out",
+     "OUT/timing_A_MOF-303_corner.json"
+    ]
+   ],
+   "expect": [
+    "timing_A_MOF-303_corner.json"
+   ]
+  },
+  {
+   "name": "p3b-timing-r3-a-al-fumarate-centre-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-a-al-fumarate-centre-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "A",
+     "--material",
+     "Al-fumarate",
+     "--nz",
+     "512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "centre",
+     "--out",
+     "OUT/timing_A_Al-fumarate_centre.json"
+    ]
+   ],
+   "expect": [
+    "timing_A_Al-fumarate_centre.json"
+   ]
+  },
+  {
+   "name": "p3b-timing-r3-a-al-fumarate-corner-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-a-al-fumarate-corner-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "A",
+     "--material",
+     "Al-fumarate",
+     "--nz",
+     "512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "corner",
+     "--out",
+     "OUT/timing_A_Al-fumarate_corner.json"
+    ]
+   ],
+   "expect": [
+    "timing_A_Al-fumarate_corner.json"
+   ]
+  },
+  {
+   "name": "p3b-timing-r3-b-centre-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-b-centre-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "B",
+     "--nz",
+     "256,512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "centre",
+     "--out",
+     "OUT/timing_B_centre.json"
+    ]
+   ],
+   "expect": [
+    "timing_B_centre.json"
+   ]
+  },
+  {
+   "name": "p3b-timing-r3-b-corner-e1caa",
+   "system": "timing",
+   "set": "p3b-timing-r3-b-corner-e1caa",
+   "threads": 1,
+   "alone": true,
+   "commands": [
+    [
+     "scripts/time_reference.py",
+     "--system",
+     "B",
+     "--nz",
+     "256,512,1024,2048",
+     "--cycles",
+     "2",
+     "--threads",
+     "1",
+     "--point",
+     "corner",
+     "--out",
+     "OUT/timing_B_corner.json"
+    ]
+   ],
+   "expect": [
+    "timing_B_corner.json"
+   ]
+  }
+ ]
+}

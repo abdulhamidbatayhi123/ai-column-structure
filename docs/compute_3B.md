@@ -168,6 +168,20 @@ cycle (`results/timing_reference.json`, key `data_cost_decision`). The reference
 wide margin at that grid (outlet changes of 2 to 10 × 10⁻⁶ from 1024 to 2048 cells against Paper
 1's 2 % gate).
 
+**Stale under R3; re-measurement (2026-11-30).** The records above come from kernels at ccb5b67 and d222a54
+(2026-11-09/10), before pre-freeze revision R3 changed system A's axial conduction and system B's exchange
+coefficient, so they do not measure the reference that the study generates. PREREG Section 10 lists the timing at
+512, 1024 and 2048 cells, grid convergence at N_z/2 and the data-cost contingency among the pilot's outputs. They are
+re-measured under the current physics by the jobs of `kaggle/timing_jobs.py` (`kaggle/jobs_timing_r3.json`: A
+MOF-303 and Al-fumarate at 512, 1024 and 2048 cells, B at 256 to 2048, centre and fast corner, one idle one-thread
+kernel each, pinned environment), merged by `scripts/merge_timing.py`. The merge recomputes `data_cost_decision` by
+the registered rule, read as in its docstring: the budget is 30 CPU-s per system A cycle, the trigger is more than
+twice the budget, and each further step applies while the budget is still exceeded. Every record carries its commit
+and the reference-physics tag `physics` (`p3b.provenance.REFERENCE_PHYSICS`, "R3"). The merge and the reference gate
+(`scripts/check_reference_gate.py`, grid_convergence) refuse a record or file without the current tag, so the
+committed pre-R3 file fails grid_convergence until the R3 file replaces it. The numbers in this section are
+superseded when that file is merged.
+
 ## 2. Budget (re-derived 2026-11-16, revised 2026-11-17 by `scripts/budget.py`; T8 DOC-2, DOC-7, R1-6)
 
 Every number in this section is printed by `python scripts/budget.py`, whose output is kept in

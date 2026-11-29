@@ -8,7 +8,10 @@ per grid and cycle, the CPU seconds (time.process_time), the right-hand-side cal
 each consecutive pair of grids (N/2, N) it records Paper 1's grid_convergence() criterion: the
 largest change of the outlet curve relative to its maximum (system A: outlet concentration), and,
 for the temperature, the largest change relative to the outlet temperature's swing. Records are
-appended to --out (default results/timing_reference.json) with the commit hash and the free RAM.
+appended to --out (default results/timing_reference.json) with the commit hash, the free RAM and the reference
+physics revision (p3b.provenance.REFERENCE_PHYSICS, "physics"), by which scripts/merge_timing.py and
+scripts/check_reference_gate.py refuse records of earlier physics. The study's records come from the Kaggle jobs of
+kaggle/timing_jobs.py, merged by scripts/merge_timing.py.
 """
 import argparse
 import json
@@ -39,7 +42,7 @@ import numpy as np  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from p3b.design import BOXES  # noqa: E402
-from p3b.provenance import git_commit  # noqa: E402
+from p3b.provenance import REFERENCE_PHYSICS, git_commit  # noqa: E402
 from p3b.simulate_a import simulate_trajectory_a  # noqa: E402
 from p3b.simulate_b import simulate_trajectory_b  # noqa: E402
 
@@ -114,16 +117,17 @@ def main():
                             "cpu_s": res.cycle_cpu_s[k] if k < len(res.cycle_cpu_s) else None,
                             "nfev": res.nfev[k] if k < len(res.nfev) else None, "ok": bool(ok),
                             "message": res.message, "free_ram_gb_start": ram, "threads": a.threads,
-                            "point": point, "point_name": a.point, "commit": commit})
+                            "point": point, "point_name": a.point, "commit": commit,
+                            "physics": REFERENCE_PHYSICS})
             print(json.dumps(records[-1]), flush=True)
         outlets[N] = np.concatenate(store) if store else None
     gc = []
     for Nc, Nf in zip(grids[:-1], grids[1:]):
-        if outlets[Nc] is None or outlets[Nf] is None or outlets[Nc].shape != outlets[Nf].shape:
-            gc.append({"system": a.system, "material": material, "N_coarse": Nc, "N_fine": Nf, "value": None})
-            continue
         rec = {"system": a.system, "material": material, "N_coarse": Nc, "N_fine": Nf, "commit": commit,
-               "point_name": a.point}
+               "point_name": a.point, "physics": REFERENCE_PHYSICS}
+        if outlets[Nc] is None or outlets[Nf] is None or outlets[Nc].shape != outlets[Nf].shape:
+            gc.append({**rec, "value": None})          # no comparison: the gate fails a pair without a value
+            continue
         if a.system == "A":
             out = {}
             for N in (Nc, Nf):
@@ -151,6 +155,7 @@ def main():
     data["records"] += records
     data["grid_convergence"] += gc
     data["commit"] = commit
+    data["physics"] = REFERENCE_PHYSICS
     with open(out_path, "w") as f:
         json.dump(data, f, indent=1)
 
