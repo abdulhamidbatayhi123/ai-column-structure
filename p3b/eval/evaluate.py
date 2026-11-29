@@ -107,6 +107,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
                      "eps": [float(x) for x in eps_c], "failed_cycle": failed, "violations": viol,
                      "violations_method": method, "flags": {k: int(v) for k, v in r.flags.items()},
                      "cpu_s": float(r.cpu_s), "e_fields": e_fields, "failure_reason": r.error,
+                     "n_intervals": int(n_cycles * ns),
                      "e_uncapped": [float(x) for x in e], "eps_uncapped": [float(x) for x in eps_raw],
                      "W_pred": [float(x) for x in W_p], "W_ref": [float(x) for x in W_r],
                      "W_ref_exact": [float(x) for x in ds.W_ref[j, :n_cycles]]})

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 import torch
 
-DEFECT_FLAGS = ("rank_deficient", "kappa_binds", "projection_rank_deficient")
+DEFECT_FLAGS = ("rank_deficient", "kappa_binds", "projection_rank_deficient", "dg_unconverged")
 
 
 @dataclass

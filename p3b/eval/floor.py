@@ -43,8 +43,8 @@ class _FeatureField(nn.Module):
         return feat.to(z.dtype)
 
 
-def _arm(kind, ae, std, lf):
-    return Arm(kind, _FeatureField(), ae, std, lf)
+def _arm(kind, ae, std, lf, integrator: str = "rk4"):
+    return Arm(kind, _FeatureField(), ae, std, lf, integrator=integrator)
 
 
 def _dt(ds, j, n_cycles):
@@ -62,14 +62,14 @@ def _decode(ae, std, Z):
     return std.decode(ae.decode(Z))
 
 
-def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: bool = True,
+def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: bool = True, integrator: str = "rk4",
                       chunk: int = CHUNK) -> list:
     """RolloutResults of the per-interval projected floor, one per trajectory of ds. All (trajectory,
     interval) pairs are stepped in batches of `chunk`; a batch whose projection raises LinAlgError is
     redone one pair at a time, and only the pair that raises fails (its snapshot is NaN, so evaluate
     caps from its cycle on, as for an arm). Residuals (N, E, S) per interval are taken from the step's
     own anchor: lf(z_new) - lf(enc(x_i)) - Q on the step's stages (NaN for a failed pair)."""
-    arm = _arm("U+proj" if project else "U", ae, std, lf)
+    arm = _arm("U+proj" if project else "U", ae, std, lf, integrator)
     n_traj, ns, n = ds.X.shape[0], ds.X.shape[2], ds.X.shape[-1]
     T = n_cycles * ns
     Z = torch.stack([_encode(ae, std, ds.X[j, :n_cycles].reshape(T, n)) for j in range(n_traj)])
@@ -142,9 +142,9 @@ def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: boo
 
 
 def projected_floor(ae, std, lf, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: float,
-                    seed: int = 0, project: bool = True) -> list:
-    results = projected_results(ae, std, lf, ds, n_cycles, h_steps, project=project)
-    return evaluate(_arm("U+proj" if project else "U", ae, std, lf), ds, phys, n_cycles, h_steps, floors,
+                    seed: int = 0, project: bool = True, integrator: str = "rk4") -> list:
+    results = projected_results(ae, std, lf, ds, n_cycles, h_steps, project=project, integrator=integrator)
+    return evaluate(_arm("U+proj" if project else "U", ae, std, lf, integrator), ds, phys, n_cycles, h_steps, floors,
                     tau_S, seed, results=results)
 
 
@@ -173,10 +173,12 @@ def u_floor(ae, std, lf, ds, phys, n_cycles: int, floors: dict, tau_S: float, se
 
 
 def decoder_floor(ae, std, lf, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: float,
-                  seed: int = 0) -> dict:
-    """Both floors for one autoencoder (with its LatentFunctionals) on one set."""
+                  seed: int = 0, integrator: str = "rk4") -> dict:
+    """Both floors for one autoencoder (with its LatentFunctionals) on one set; the projected floor takes U+proj's
+    step under the H3a ladder (h_steps and integrator, p3b.ladder)."""
     return {"U": u_floor(ae, std, lf, ds, phys, n_cycles, floors, tau_S, seed),
-            "projected": projected_floor(ae, std, lf, ds, phys, n_cycles, h_steps, floors, tau_S, seed)}
+            "projected": projected_floor(ae, std, lf, ds, phys, n_cycles, h_steps, floors, tau_S, seed,
+                                         integrator=integrator)}
 
 
 def write_floor(path, both: dict, meta: dict) -> None:
