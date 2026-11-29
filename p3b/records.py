@@ -5,12 +5,12 @@ here, with its writer; scripts/records.py writes each from the command line. key
 
 h3a_gate.json (R6 item 6; read by kaggle/train_chunk.py --gate, cells.evaluate_cell / floor_cell and the analysis):
 
-    {"<key>": "pass" | "defect" | {"record": "pass" | "defect", "fixes": [<fix>, ...]}, ...}
+    {"<key>": "pass" | {"record": "pass" | "defect" | "pending", "fixes": [<fix>, ...]}, ...}
 
   fixes: the fixes of the H3a ladder (PREREG 6, H3a; H3A_LADDER) applied to every projected arm, in the ladder's
-  order. A record is FINAL, and the key's test sets open, when it is "pass" or "defect"; a dict record must list its
-  fixes as a prefix of the ladder, and a dict "defect" the whole ladder (R6: a defect is final once every fix has
-  been applied). Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or
+  order. A record is FINAL, and the key's test sets open, when it is a bare "pass" (no fix) or a dict "pass" or
+  "defect"; a dict record must list its fixes as a prefix of the ladder, and a "defect" the whole ladder (R6: a
+  defect is final once every fix has been applied; a bare "defect" lists no fixes and is refused, review M2). Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or
   out of order) keeps the test sets closed. write_h3a_gate (scripts/records.py h3a) writes the dict form.
 
 reference_gate.json (R6 item 5; scripts/check_reference_gate.py --record):
@@ -54,13 +54,16 @@ def _load_json(p) -> dict:
 
 # ---- H3a ------------------------------------------------------------------------------------------------
 def h3a_final(gate: dict, key: str) -> dict:
-    """The key's final H3a record as {"record", "fixes"} (fixes None for a bare string, which lists none);
+    """The key's final H3a record as {"record", "fixes"} (a bare "pass": fixes []);
     PermissionError (the test sets stay closed) unless the record is final as the module docstring defines."""
     value = gate.get(key)
     if value is None:
         raise PermissionError(f"H3a: no H3a record for {key}: its test sets stay closed")
-    if value in ("pass", "defect"):
-        return {"record": value, "fixes": None}
+    if value == "pass":
+        return {"record": "pass", "fixes": []}
+    if value == "defect":
+        raise PermissionError(f"H3a: a bare 'defect' for {key} lists no fixes; a final defect is "
+                              f"{{'record': 'defect', 'fixes': {list(H3A_LADDER)}}} (the whole ladder)")
     if not isinstance(value, dict):
         raise PermissionError(f"H3a: the record of {key} is {value!r}, not final: its test sets stay closed")
     rec, fixes = value.get("record"), list(value.get("fixes", ()))
@@ -76,7 +79,7 @@ def h3a_final(gate: dict, key: str) -> dict:
 
 def write_h3a_gate(path, records: dict) -> dict:
     """Write h3a_gate.json from {key: record}; every record must be final (h3a_final), else nothing is written.
-    Dict records are written as {"record", "fixes"}; a bare "pass" or "defect" (from an older file) is kept as is."""
+    Dict records are written as {"record", "fixes"}; a bare "pass" is kept as is."""
     out = {}
     for k, v in records.items():
         rec = h3a_final(records, k)
