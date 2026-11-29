@@ -2,6 +2,8 @@
 
     python scripts/records.py contingency --out results/contingency.json [--steps 1 2] [--nz 1024] [--note TEXT]
     python scripts/records.py h3a --out results/h3a_gate.json --key A_MOF-303 --record pass [--fixes "halve h"]
+    python scripts/records.py decoder-ood --out results/decoder_gate_ood.json DOWNLOADS/**/*_decoder_gate_ood.json
+    python scripts/records.py cost --out results/cost.json DOWNLOADS/**/*_cost.json
 """
 from __future__ import annotations
 
@@ -28,9 +30,17 @@ def main(argv=None) -> int:
     h.add_argument("--key", required=True)
     h.add_argument("--record", required=True, choices=["pass", "defect"])
     h.add_argument("--fixes", nargs="*", default=[])
+    for name, what in (("decoder-ood", "decoder_gate_ood.json (R6 item 8)"), ("cost", "cost.json (R6 item 11)")):
+        m = sub.add_parser(name, help=f"merge the jobs' files into {what}")
+        m.add_argument("--out", required=True)
+        m.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     if a.what == "contingency":
         rec = records.write_contingency(a.out, a.steps, a.nz, a.note)
+    elif a.what == "decoder-ood":
+        rec = records.write_decoder_gate_ood(a.out, a.files)
+    elif a.what == "cost":
+        rec = records.write_cost(a.out, a.files)
     else:
         old = {}
         if os.path.exists(a.out):

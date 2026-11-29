@@ -701,3 +701,140 @@ def _solver_cell(cell, data_dir, out_dir, pilot, q, sets, train: bool, deadline:
     path = os.path.join(out_dir, job_name(cell) + suffix + ".json")
     write_results(path, rows, meta)
     return Path(path)
+
+
+# ---- H5's decoder check on the OOD set (R6 item 8) and the cost of every arm (R6 item 11) ----------------
+def decoder_ood_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, quick: dict | None = None):
+    """Every criterion of PREREG 5.1 (p3b.latent.autoencoder.decoder_gate, the function gate_ae scores) on the OOD
+    set with the study autoencoder `cell` uses (its system, material and seed; full data), loaded from its own job,
+    never trained here. The OOD set opens only after H3a's final record, as in evaluate_cell. Writes
+    out_dir/<autoencoder job>_decoder_gate_ood.json: {"key", "system", "material", "seed", "set": "ood", "n_traj",
+    "autoencoder_job", "autoencoder", "h3a", "commit", "gate": <decoder_gate dict>}; p3b.records merges the seeds
+    into decoder_gate_ood.json."""
+    from pathlib import Path
+
+    from p3b.latent.autoencoder import decoder_gate
+    from p3b.latent.data import Standardiser, load_set
+    from p3b.pilot.rules import pilot_key
+    from p3b.provenance import git_commit
+    from p3b.records import _atomic_json
+    if cell.size != "full":
+        raise ValueError(f"the decoder check uses the full-data study autoencoders, not size {cell.size}")
+    q = dict(quick or {}, require_ae=True)
+    key = pilot_key(cell.system, cell.material)
+    h3a = _h3a_open(gate, key, "ood")
+    files = _set_files(data_dir, "ood")
+    if not files:
+        raise FileNotFoundError(f"no ood trajectories under {data_dir}")
+    n_ch, n_out = layout(cell.system)
+    train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
+    train = load_set(train_files)
+    std = Standardiser.fit(train.X, train.n_cells, n_ch, n_out, features=train.features)   # as _build
+    torch.manual_seed(cell.seed)
+    ae = _autoencoder_for(pilot, train.X.shape[-1], int(pilot["d"]), train.n_cells, cell.system, q)
+    ae_meta = _load_ae(cell, ae, out_dir, pilot, q, std, train)
+    del train
+    ds = load_set(files)
+    g = decoder_gate(ae, ds, std, _physics(cell.system, cell.material, ds))
+    res = {"key": key, "system": cell.system, "material": cell.material, "seed": cell.seed, "set": "ood",
+           "n_traj": len(files), "autoencoder_job": ae_job_name(cell), "autoencoder": ae_meta, "h3a": h3a,
+           "commit": git_commit(), "gate": g}
+    path = os.path.join(out_dir, f"{ae_job_name(cell)}_decoder_gate_ood.json")
+    _atomic_json(path, res)
+    return Path(path)
+
+
+def _run_c_one(system, point, material, N_c, n_snap, n_target, muscl):
+    """One C or MUSCL-C trajectory as evaluated (mapped onto the reference cells), not stored; module level, so
+    picklable for the process pool."""
+    from p3b.solvers.coarse import run_c
+    run_c(system, point, material, N_c=N_c, path=None, n_snap=n_snap, n_target=n_target, muscl=muscl)
+
+
+def _run_cl_one(state, point, material, n_coarse, n_target, n_snap, K):
+    """One C+L trajectory with the trained multipliers, alone in its process (module level: picklable); a failed
+    solve is charged its CPU time like a finished one."""
+    import tempfile
+
+    from p3b.solvers.c_plus_l import SOLVER_FAILURES, Multipliers
+    from p3b.train.cplusl import rollout_cplusl_to_files
+    mult = Multipliers(n_out=3)
+    mult.load_state_dict(state)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            rollout_cplusl_to_files(mult, [point], material, n_coarse, n_target, n_snap, K,
+                                    paths=[os.path.join(d, "cl.npz")], keep_partial=True)
+        except SOLVER_FAILURES:
+            pass
+
+
+def cost_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, quick: dict | None = None,
+              weights_from: str | None = None):
+    """Latency and batched throughput (PREREG 5, Cost; R6 item 11) of the cell's arm, and of its evaluate-also arms
+    (U+proj, U+F+proj) or of each grid (C, MUSCL-C), with p3b.eval.cost on the long test's first 48 trajectories
+    over their stored cycles: learned arms batch them in one tensor (cost.throughput), the solver arms run one
+    trajectory per process (cost.parallel_throughput, the summed CPU time charged); latency on trajectory 0 at
+    batch 1. Meant for one full-data seed-0 cell per arm, alone in a Kaggle session on 4 threads, with the kernel
+    holding the cell's final weights mounted under `weights_from`. The long test opens only after H3a's final
+    record. Writes out_dir/<job name>_cost.json: {"key", "arm", "system", "material", "set": "long_test", "n_traj",
+    "n_cycles", "threads", "workers", "h3a", "commit", "cost": {"<arm or C@grid>": {"throughput", "latency"}}};
+    p3b.records merges the jobs into cost.json."""
+    import functools
+    from pathlib import Path
+
+    from p3b.eval import cost as co
+    from p3b.eval import rollout as ro
+    from p3b.gates import load_meta
+    from p3b.latent.data import load_set
+    from p3b.pilot.rules import pilot_key
+    from p3b.provenance import git_commit
+    from p3b.records import _atomic_json
+    from p3b.train.trainer import Arm
+    q = quick or {}
+    key = pilot_key(cell.system, cell.material)
+    h3a = _h3a_open(gate, key, "long_test")
+    files = _set_files(data_dir, "long_test")[:ro.BATCH]
+    if not files:
+        raise FileNotFoundError(f"no long_test trajectories under {data_dir}")
+    workers = q.get("cost_workers", co.THREADS)
+    costs = {}
+    if cell.arm in SOLVER_ARMS:
+        first = load_set(files[:1])
+        ns, nc = first.X.shape[2], first.n_cells
+        del first
+        points = [load_meta(p)["point"] for p in files]
+        n_cycles = int(points[0]["n_cycles"])
+        if cell.arm == "C+L":
+            state = torch.load(_find_weights(cell, weights_from or out_dir))
+            arms = {"C+L": [functools.partial(_run_cl_one, state, pt, cell.material, q.get("n_coarse", 32), nc, ns,
+                                              pilot["K"]) for pt in points]}
+        else:
+            grids = q.get("grids", [16, 32, 64, 128] if cell.arm == "C" else [32, 64])
+            arms = {f"{cell.arm}@{g}": [functools.partial(_run_c_one, cell.system, pt, cell.material, g, ns, nc,
+                                                          cell.arm == "MUSCL-C") for pt in points] for g in grids}
+        for name, runs in arms.items():
+            thr, _ = co.parallel_throughput(runs, len(runs), n_cycles, workers=workers)
+            costs[name] = {"throughput": float(thr), "latency": float(co.latency(runs[0], n_cycles))}
+    else:
+        wpath = _find_weights(cell, weights_from or out_dir)
+        train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
+        train = load_set(train_files)
+        arm, _, terms, _ = _build(cell, pilot, q, train, out_dir)
+        del train
+        arm.dyn.load_state_dict(torch.load(wpath))
+        ds = load_set(files)
+        n_cycles = q.get("n_cycles", ds.X.shape[1])
+        h = pilot["h_steps"]
+        for name in (cell.arm,) + tuple(cell.evaluate_also):
+            ev_kind = {"U+proj": "U+proj", "U+F+proj": "U+F+proj"}.get(name, arm.kind)
+            ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms)
+            thr = co.throughput(lambda: ro.rollouts(ev, ds, n_cycles, h, batch=len(files)), len(files), n_cycles)
+            lat = co.latency(lambda: ro.rollout(ev, ds, 0, n_cycles, h), n_cycles)
+            costs[name] = {"throughput": float(thr), "latency": float(lat)}
+    res = {"key": key, "arm": cell.arm, "system": cell.system, "material": cell.material, "set": "long_test",
+           "n_traj": len(files), "n_cycles": int(n_cycles), "threads": co.THREADS,
+           "workers": workers if cell.arm in SOLVER_ARMS else None, "h3a": h3a, "commit": git_commit(), "cost": costs}
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"{job_name(cell)}_cost.json")
+    _atomic_json(path, res)
+    return Path(path)

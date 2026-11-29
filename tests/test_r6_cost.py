@@ -26,16 +26,19 @@ def _load(name, monkeypatch):
     return mod
 
 
-def _square(x):
-    return x * x
+def _busy(n):
+    s = 0.0
+    for i in range(200_000 + n):
+        s += i * 1e-9
+    return s
 
 
 def test_parallel_throughput_takes_one_callable_per_trajectory():
     import functools
     from p3b.eval.cost import parallel_throughput
-    runs = [functools.partial(_square, i) for i in range(3)]
+    runs = [functools.partial(_busy, i) for i in range(3)]
     thr, cpu = parallel_throughput(runs, n_procs=3, n_cycles=2, workers=1)
-    assert cpu >= 0 and (cpu == 0 or thr == pytest.approx(6 / cpu))
+    assert cpu > 0 and thr == pytest.approx(6 / cpu, rel=1e-12)
     with pytest.raises(ValueError, match="n_procs"):
         parallel_throughput(runs, n_procs=4, n_cycles=2, workers=1)
 

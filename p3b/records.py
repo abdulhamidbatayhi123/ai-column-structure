@@ -11,6 +11,10 @@ h3a_gate.json (R6 item 6; read by kaggle/train_chunk.py --gate and by cells.eval
   ladder applied (a defect remains after every fix). Anything else (no record, "pending", a defect with a fix still
   to apply, a fix outside the ladder or out of order) keeps the test sets closed. The bare string "pass" is accepted
   as {"record": "pass", "fixes_applied": []}; a bare "defect" is not (it does not list the fixes applied).
+
+contingency.json (R6 item 14): contingency_record. decoder_gate_ood.json (R6 item 8): merge_decoder_gate_ood.
+cost.json (R6 item 11): merge_cost. reference_gate.json (R6 item 5): scripts/check_reference_gate.py --record.
+scripts/records.py writes each of these from the command line.
 """
 from __future__ import annotations
 
@@ -89,5 +93,74 @@ def contingency_record(steps=(), N_z: int | None = None, note: str = "") -> dict
 
 def write_contingency(path, steps=(), N_z: int | None = None, note: str = "") -> dict:
     rec = contingency_record(steps, N_z, note)
+    _atomic_json(path, rec)
+    return rec
+
+
+# ---- H5's decoder check on the OOD set (R6 item 8) -------------------------------------------------------------
+GATE_STATS = ("field_nrmse", "field_nrmse_channels", "outlet_c", "outlet_T", "balance_N", "balance_E")
+
+
+def _load_json(p) -> dict:
+    with open(p) as f:
+        return json.load(f)
+
+
+def merge_decoder_gate_ood(paths) -> dict:
+    """decoder_gate_ood.json from the per-autoencoder files of cells.decoder_ood_cell:
+
+        {"<key>": {<the keys of p3b.latent.autoencoder.decoder_gate / cells.gate_ae's "gate">,
+                   "by_seed": {"<seed>": <that seed's gate dict>}}}
+
+    Each statistic is the worst (largest) over the seeds, field_nrmse_per_field per field; passed only if every seed
+    passed (PREREG 5.1: all seeds of the full-data autoencoders). A seed seen twice is an error."""
+    by = {}
+    for p in paths:
+        d = _load_json(p)
+        seeds = by.setdefault(d["key"], {})
+        if str(d["seed"]) in seeds:
+            raise ValueError(f"{d['key']} seed {d['seed']} given twice ({p})")
+        seeds[str(d["seed"])] = d["gate"]
+    out = {}
+    for key, seeds in by.items():
+        gs = [seeds[s] for s in sorted(seeds, key=int)]
+        g = {}
+        for n in GATE_STATS:
+            vals = [x[n] for x in gs if x.get(n) is not None]
+            g[n] = max(vals) if vals else None
+        g["field_nrmse_per_field"] = [max(v) for v in zip(*[x["field_nrmse_per_field"] for x in gs])]
+        g["passed"] = all(bool(x["passed"]) for x in gs)
+        g["by_seed"] = {s: seeds[s] for s in sorted(seeds, key=int)}
+        out[key] = g
+    return out
+
+
+def write_decoder_gate_ood(path, paths) -> dict:
+    rec = merge_decoder_gate_ood(paths)
+    _atomic_json(path, rec)
+    return rec
+
+
+# ---- cost (R6 item 11) -----------------------------------------------------------------------------------------
+def merge_cost(paths) -> dict:
+    """cost.json from the per-arm files of cells.cost_cell:
+
+        {"<key>": {"<arm, U+proj, U+F+proj, or C@grid / MUSCL-C@grid>": {"throughput": float, "latency": float}}}
+
+    throughput: trajectory-cycles per CPU-second at batch 48 (the solver arms: 48 processes, the summed CPU time);
+    latency: CPU-seconds per simulated cycle at batch 1 (PREREG 5, Cost). An arm seen twice for a key is an error."""
+    out = {}
+    for p in paths:
+        d = _load_json(p)
+        k = out.setdefault(d["key"], {})
+        for name, v in d["cost"].items():
+            if name in k:
+                raise ValueError(f"{d['key']} {name} given twice ({p})")
+            k[name] = {"throughput": float(v["throughput"]), "latency": float(v["latency"])}
+    return out
+
+
+def write_cost(path, paths) -> dict:
+    rec = merge_cost(paths)
     _atomic_json(path, rec)
     return rec

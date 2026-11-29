@@ -46,7 +46,12 @@ def _timed(fn):
 
 def parallel_throughput(run_one, n_procs: int, n_cycles: int, workers: int = THREADS):
     """(trajectory-cycles per CPU-second, summed CPU-seconds) for n_procs independent single-
-    trajectory runs on `workers` processes; run_one must be picklable (a module-level function)."""
+    trajectory runs on `workers` processes; run_one must be picklable (a module-level function or a
+    functools.partial of one): one callable run n_procs times, or a list of n_procs callables (one per
+    trajectory of the set, R6 item 11)."""
+    runs = list(run_one) if isinstance(run_one, (list, tuple)) else [run_one] * n_procs
+    if len(runs) != n_procs:
+        raise ValueError(f"{len(runs)} callables for n_procs = {n_procs}")
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        cpu = sum(pool.map(_timed, [run_one] * n_procs))
+        cpu = sum(pool.map(_timed, runs))
     return n_procs * n_cycles / cpu, cpu

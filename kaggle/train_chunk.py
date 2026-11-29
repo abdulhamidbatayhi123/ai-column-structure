@@ -1,5 +1,6 @@
 """Run one study job inside a Kaggle kernel (Plan 4, Task 4): an autoencoder job (--ae NAME), a
-cell (--cell NAME), a test-set evaluation (--evaluate CELL SET) or a decoder-only floor (--floor AE_JOB SET),
+cell (--cell NAME), a test-set evaluation (--evaluate CELL SET), a decoder-only floor (--floor AE_JOB SET), H5's
+decoder check on the OOD set (--decoder-ood AE_JOB) or the cost of an arm (--cost CELL),
 by the names of kaggle/train_jobs.py. Data: the kit's data/study/<system>_<material>
 directory (train/ and test/ subdirectories of stored trajectories); pilot values: the kit's
 results/pilot_values.json; d and the decoder: the kit's results/decoder_choice.json, from the full-data
@@ -27,7 +28,8 @@ if os.path.isdir(os.path.join(ROOT, "paper1")):            # inside the kit
 from p3b.pilot.rules import pilot_key  # noqa: E402
 from p3b.latent.data import layout  # noqa: E402
 from p3b.train.cells import (LEARNED_WITH_AE, SOLVER_ARMS, _pool_size, _train_files, ae_job_name, cells,  # noqa: E402
-                             evaluate_cell, floor_cell, gate_ae, gate_specs, job_name, train_cell)
+                             cost_cell, decoder_ood_cell, evaluate_cell, floor_cell, gate_ae, gate_specs, job_name,
+                             train_cell)
 
 
 def data_dir(c) -> str:
@@ -89,6 +91,9 @@ def main(argv=None):
     g.add_argument("--evaluate", nargs=2, metavar=("CELL", "SET"))
     g.add_argument("--floor", nargs=2, metavar=("AE_JOB", "SET"),
                    help="the decoder-only floor of one study autoencoder on one test set (PREREG 6, R1)")
+    g.add_argument("--decoder-ood", metavar="AE_JOB",
+                   help="PREREG 5.1 on the OOD set with one full-data study autoencoder (H5's decoder check, R6 item 8)")
+    g.add_argument("--cost", metavar="CELL", help="latency and batched throughput of the cell's arm (R6 item 11)")
     g.add_argument("--gate-ae", help="a full-data decoder-gate autoencoder (kaggle/train_jobs.py gate_jobs)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--gate", default=os.path.join(ROOT, "results", "h3a_gate.json"))
@@ -123,6 +128,19 @@ def main(argv=None):
         with open(a.gate) as f:
             gate = json.load(f)
         print(floor_cell(c, set_name, data_dir(c), a.out, cell_pilot(c, pilot, choice), gate), flush=True)
+        return
+    if a.decoder_ood:
+        c = next(c for c in cells() if c.arm in LEARNED_WITH_AE and ae_job_name(c) == a.decoder_ood)
+        with open(a.gate) as f:
+            gate = json.load(f)
+        print(decoder_ood_cell(c, data_dir(c), a.out, cell_pilot(c, pilot, choice), gate), flush=True)
+        return
+    if a.cost:
+        c = next(c for c in cells() if job_name(c) == a.cost)
+        with open(a.gate) as f:
+            gate = json.load(f)
+        print(cost_cell(c, data_dir(c), a.out, cell_pilot(c, pilot, choice), gate, weights_from=a.weights_from),
+              flush=True)
         return
     if a.evaluate:
         name, set_name = a.evaluate
