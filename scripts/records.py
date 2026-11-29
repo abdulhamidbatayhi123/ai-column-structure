@@ -1,6 +1,6 @@
 """Write the records the confirmatory analysis reads beside the result files (p3b.records; PREREG 6, R6).
 
-    python scripts/records.py contingency --out results/contingency.json [--steps 1 2] [--nz 1024] [--note TEXT]
+    python scripts/records.py contingency --out results/contingency.json [--steps 1 2] [--halvings 1] [--note TEXT]
     python scripts/records.py h3a --out results/h3a_gate.json --key A_MOF-303 --record pass [--fixes "halve h"]
     python scripts/records.py decoder-ood --out results/decoder_gate_ood.json DOWNLOADS/**/*_decoder_gate_ood.json
     python scripts/records.py cost --out results/cost.json DOWNLOADS/**/*_cost.json
@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     c = sub.add_parser("contingency", help="contingency.json (R6 item 14)")
     c.add_argument("--out", required=True)
     c.add_argument("--steps", nargs="*", type=int, default=[])
-    c.add_argument("--nz", type=int, default=None)
+    c.add_argument("--halvings", type=int, default=None, help="step 1: N_z halved once (1) or twice (2)")
     c.add_argument("--note", default="")
     h = sub.add_parser("h3a", help="add or replace one key's final record in h3a_gate.json (R6 item 6)")
     h.add_argument("--out", required=True)
@@ -37,7 +37,7 @@ def main(argv=None) -> int:
         m.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     if a.what == "contingency":
-        rec = records.write_contingency(a.out, a.steps, a.nz, a.note)
+        rec = records.write_contingency(a.out, a.steps, a.halvings, a.note)
     elif a.what == "decoder-ood":
         rec = records.write_decoder_gate_ood(a.out, a.files)
     elif a.what == "cost":

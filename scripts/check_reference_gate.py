@@ -25,7 +25,8 @@ The two study-level criteria of PREREG 5.3 follow the per-file ones (R6 item 20;
 - grid_convergence (every key): results/timing_reference.json (scripts/time_reference.py, merge_timing.py): Paper 1's
   grid_convergence criterion (the outlet change relative to its maximum, A also the outlet temperature relative to
   its swing; the record's "value") <= 2 % (Paper 1's gate) on every recorded pair (N_z / 2, N_z) and (N_z, 2 N_z)
-  of the key's system and material, with N_z the study's grid (data_cost_decision N_z_A, N_z_B); no such pair fails.
+  of the key's system and material, with N_z the study's grid (data_cost_decision N_z_A, N_z_B, halved as
+  results/contingency.json's step 1 says); no such pair fails.
 A missing file fails its criterion.
 """
 import glob
@@ -35,11 +36,13 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from p3b import gates  # noqa: E402
+from p3b.records import study_nz  # noqa: E402
 
 NO_FILES = "no stored trajectories"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TIMING = os.path.join(ROOT, "results", "timing_reference.json")
 V1 = os.path.join(ROOT, "verify", "results_v1_2048.json")
+CONTINGENCY = os.path.join(ROOT, "results", "contingency.json")
 GRID_TOL = 0.02                     # Paper 1's grid-convergence gate (docs/compute_3B.md, Section 3)
 PER_FILE = ("production", "closure_integ", "closure_stored", "rate_identity", "fine_production", "entropy_gate")
 # floor_share (fine cell-snapshots below the entropy floor) is reported, not a criterion: PREREG 5.3 asks for
@@ -62,11 +65,12 @@ def _paper1_limit_ok(v1) -> bool:
     return all(x == x and x <= bound for x, bound in vals)
 
 
-def _grid_ok(timing, key: str) -> bool:
+def _grid_ok(timing, key: str, contingency=None) -> bool:
     if not timing:
         return False
     system, material = (key.split("_", 1) + [None])[:2]
-    nz = int(timing["data_cost_decision"][f"N_z_{system}"])
+    halved = study_nz(contingency, system) / study_nz(None, system)       # contingency step 1 (review minor 3)
+    nz = int(int(timing["data_cost_decision"][f"N_z_{system}"]) * halved)
     pairs = [g for g in timing.get("grid_convergence", ()) if g.get("system") == system
              and g.get("material") == material and (g.get("N_fine"), g.get("N_coarse")) in ((nz, nz // 2), (2 * nz, nz))]
     return bool(pairs) and all(g.get("value") is not None and g["value"] <= GRID_TOL for g in pairs)
@@ -74,13 +78,13 @@ def _grid_ok(timing, key: str) -> bool:
 
 def study_level(keys=KEYS) -> dict:
     """{key: [failed study-level criteria]}: paper1_limit (system A keys) and grid_convergence (module docstring)."""
-    timing, v1 = _read(TIMING), _read(V1)
+    timing, v1, cont = _read(TIMING), _read(V1), _read(CONTINGENCY)
     out = {}
     for key in keys:
         failed = []
         if key.startswith("A") and not _paper1_limit_ok(v1):
             failed.append("paper1_limit")
-        if not _grid_ok(timing, key):
+        if not _grid_ok(timing, key, cont):
             failed.append("grid_convergence")
         out[key] = failed
     return out

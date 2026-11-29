@@ -28,7 +28,8 @@ cost.json and cost_latency.json (R6 item 11; merge_cost): {"<key>": {"<arm>": fl
 
 contingency.json (R6 item 14; contingency_record): {"steps": [int, ...]}, the PREREG 2 data-cost contingency steps
   applied (1 N_z halved, 2 long tests cut to 40 cycles, 3 train pools cut to 192, 4 the replication's long test cut
-  to 24), a prefix of 1-4, default {"steps": []}; with step 1 also "N_z" (the fine grid used), and "note" if given.
+  to 24), a prefix of 1-4, default {"steps": []}; with step 1 also "halvings" (1 or 2: N_z halved once or twice, the
+  same for every system), and "note" if given. study_nz gives each system's fine grid.
 """
 from __future__ import annotations
 
@@ -92,26 +93,35 @@ def write_h3a_gate(path, records: dict) -> dict:
 CONTINGENCY_STEPS = (1, 2, 3, 4)          # PREREG 2, data-cost contingency, in order
 
 
-def contingency_record(steps=(), N_z: int | None = None, note: str = "") -> dict:
-    """contingency.json (module docstring). N_z: the fine grid after step 1 (halved once or twice; at least 256, a
-    power of two so that 128 cells divide it), given exactly when step 1 was applied."""
+DESIGN_NZ = {"A": 2048, "B": 1024}      # the design's fine grids (results/timing_reference.json data_cost_decision)
+
+
+def study_nz(contingency: dict | None, system: str) -> int:
+    """The study's fine grid of `system`: the design's, halved `halvings` times by contingency step 1."""
+    h = int((contingency or {}).get("halvings", 0)) if 1 in (contingency or {}).get("steps", []) else 0
+    return DESIGN_NZ[system] // 2 ** h
+
+
+def contingency_record(steps=(), halvings: int | None = None, note: str = "") -> dict:
+    """contingency.json (module docstring). halvings: how often step 1 halved N_z (1 or 2; B's 1024 stays >= 256,
+    an integer coarsening onto 128 cells), given exactly when step 1 was applied."""
     steps = [int(s) for s in steps]
     if steps != list(CONTINGENCY_STEPS[:len(steps)]):
         raise ValueError(f"contingency steps {steps} are not applied in order (a prefix of {list(CONTINGENCY_STEPS)})")
-    if (1 in steps) != (N_z is not None):
-        raise ValueError("N_z is given exactly when step 1 (N_z halved) was applied")
-    if N_z is not None and (N_z < 256 or N_z & (N_z - 1)):
-        raise ValueError(f"N_z = {N_z}: step 1 keeps N_z >= 256 with an integer coarsening onto 128 cells")
+    if (1 in steps) != (halvings is not None):
+        raise ValueError("halvings is given exactly when step 1 (N_z halved) was applied")
+    if halvings is not None and int(halvings) not in (1, 2):
+        raise ValueError(f"halvings = {halvings}: step 1 halves N_z once or twice (B stays >= 256 cells)")
     out = {"steps": steps}
-    if N_z is not None:
-        out["N_z"] = int(N_z)
+    if halvings is not None:
+        out["halvings"] = int(halvings)
     if note:
         out["note"] = str(note)
     return out
 
 
-def write_contingency(path, steps=(), N_z: int | None = None, note: str = "") -> dict:
-    rec = contingency_record(steps, N_z, note)
+def write_contingency(path, steps=(), halvings: int | None = None, note: str = "") -> dict:
+    rec = contingency_record(steps, halvings, note)
     _atomic_json(path, rec)
     return rec
 

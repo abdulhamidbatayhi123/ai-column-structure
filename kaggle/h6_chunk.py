@@ -40,7 +40,9 @@ def main(argv=None):
     ap.add_argument("--decoder-choice", default=os.path.join(ROOT, "results", "decoder_choice.json"))
     ap.add_argument("--weights-from", default="/kaggle/input")
     ap.add_argument("--search-root", default="/kaggle/input")
-    ap.add_argument("--nz", type=int, default=2048, help="--reference: the reference grid (PREREG 2)")
+    ap.add_argument("--nz", type=int, default=None,
+                    help="--reference: the reference grid; default the study's (p3b.records.study_nz of --contingency)")
+    ap.add_argument("--contingency", default=os.path.join(ROOT, "results", "contingency.json"))
     a = ap.parse_args(argv)
     from p3b import h6
     if a.collect:
@@ -53,7 +55,15 @@ def main(argv=None):
         pilot = json.load(f)
     n_cycles = n_cycles_from(pilot)
     if a.reference is not None:
-        print(h6.reference_job(a.reference, a.search_root, a.out, n_cycles, N_z=a.nz), flush=True)
+        nz = a.nz
+        if nz is None:                    # the study's grid: contingency step 1 halves it (review minor 3)
+            from p3b.records import study_nz
+            cont = None
+            if os.path.exists(a.contingency):
+                with open(a.contingency) as f:
+                    cont = json.load(f)
+            nz = study_nz(cont, "A")
+        print(h6.reference_job(a.reference, a.search_root, a.out, n_cycles, N_z=nz), flush=True)
         return
     from kaggle.train_chunk import cell_pilot, data_dir
     from p3b.train.cells import cells

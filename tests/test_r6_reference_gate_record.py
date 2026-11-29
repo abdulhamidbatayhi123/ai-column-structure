@@ -37,6 +37,7 @@ def _timing(values=None, nz=(2048, 1024)):
 def _study_level(mod, monkeypatch, tmp_path, timing=None, v1=None, contingency="missing"):
     """The study-level inputs written to tmp_path and pointed at (passing unless given); None for a missing file."""
     paths = {}
+    tmp_path.mkdir(parents=True, exist_ok=True)
     for name, doc in (("timing", _timing() if timing is None else timing), ("v1", V1_OK if v1 is None else v1),
                       ("contingency", contingency)):
         p = tmp_path / f"{name}.json"
