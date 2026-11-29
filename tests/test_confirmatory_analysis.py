@@ -471,3 +471,18 @@ def test_r6_coarse_claims_exclusive_and_no_power_file(tmp_path):
     assert p["coarse"]["noninferior_any"] is False
     assert p["tests"]["H4"]["word"] == "NOT TESTABLE" and {"file": "power.json"} in res["missing"]
     assert p["headline"]["row"] == "11"
+
+
+def test_r6_h6_null_regret_is_not_testable(tmp_path):
+    """Item 9 (H6 driver writes null for a regret it could not compute): H6 is NOT TESTABLE, listing every
+    (arm, seed, scenario) with a null; nothing is dropped silently."""
+    root = make_world(str(tmp_path / "h6null"), factors={k: ALL_S for k in KEYS})
+    reg = {"U": {str(s): [0.2] * 8 for s in range(5)}, "S": {str(s): [0.0] * 8 for s in range(5)}}
+    reg["S"]["2"][5] = None
+    reg["U"]["0"][1] = None
+    with open(os.path.join(root, "h6_regret.json"), "w") as f:
+        json.dump({"regret": reg}, f)
+    h6 = analyse(root)["systems"]["A_MOF-303"]["tests"]["H6"]
+    assert h6["word"] == "NOT TESTABLE"
+    assert h6["null_regrets"] == [{"arm": "S", "seed": 2, "scenario": 5}, {"arm": "U", "seed": 0, "scenario": 1}]
+    assert "S seed 2 scenario 5" in h6["reason"]

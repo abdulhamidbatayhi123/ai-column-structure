@@ -1,28 +1,32 @@
-"""The confirmatory analysis of Paper 3B, end to end (PREREG_P3B_draft.md Sections 5 to 8).
+"""The confirmatory analysis of Paper 3B, end to end (PREREG_P3B_draft.md Sections 5 to 8, and the analysis
+specification of Section 6, pre-freeze revision R6, items 1 to 18).
 
 `analyse(results_dir)` reads only files under `results_dir` and returns, per system and material
 ("A_MOF-303" primary, "A_Al-fumarate" replication, "B"): the gates of Section 5, H3a, every test of
-Section 6 that the per-cell outputs allow, the attribution labels, the coarse-solver statement, the
-secondary contrasts, the Section 7 consistency words and the Section 8 headline row with its composed
-sentence. The statistics are the building blocks of p3b.stats.tests and p3b.stats.words; nothing here
-re-derives a test.
+Section 6, the attribution labels, the coarse-solver statement, the secondary contrasts, the Section 7
+consistency words and the Section 8 headline row with its composed sentence. The statistics are the building
+blocks of p3b.stats.tests and p3b.stats.words.
 
 Inputs under `results_dir` (any depth for the per-cell files, top level for the others):
 - per-cell results files {"meta", "rows"} as p3b.train.cells writes them: train_cell's <job>.json (the
-  validation rows), evaluate_cell's and the solver cells' <job>_<set>.json, floor_cell's
-  <ae job>_floor_<set>.json (meta kind "decoder_floor"). Cells are identified by meta (system, material,
-  size) and by each row's arm, set, seed and trajectory, never by file name;
-- decoder_choice.json (scripts/decoder_choice.py), h3a_gate.json ({key: "pass" | "defect"}, the file
-  kaggle/train_chunk.py reads) and reference_gate.json ({key: "pass" | "fail"}): required;
-- power.json (scripts/power_sim.py): the H4 margin and each rule's power; without it m = 1.10, the
-  registered value, and the output says so;
-- cost.json ({key: {arm: batched throughput}}) for the coarse-solver statement; without it neither
-  claim against the coarse solver can be printed;
-- h6_regret.json ({"regret": {arm: {seed: [regret per scenario]}}}) for H6; without it H6 is not computed.
-No writer exists yet for reference_gate.json, cost.json and h6_regret.json: their formats are defined here.
+  validation rows), evaluate_cell's and the solver cells' <job>_<set>.json. Cells are identified by meta
+  (system, material, size) and by each row's arm, set, seed and trajectory, never by file name. Optional row
+  fields: "balance_drift_50" on U's long-test rows (H3b, item 7); "RH_ads" and "RH_step" (the step RH at the
+  trajectory's T_ads) on the replication's long-test rows (item 13);
+- required: decoder_choice.json (scripts/decoder_choice.py); h3a_gate.json ({key: "pass" | "defect" |
+  {"record": "pass" | "defect", "fixes": [...]}}, item 6); reference_gate.json ({key: "pass" |
+  {"result": "fail", "criterion": str}}, item 5);
+- optional, each test needing a missing one is NOT TESTABLE and the file is listed (item 9): power.json
+  (scripts/power_sim.py: H4's margin m and each rule's power); decoder_gate_ood.json ({key: gate dict of
+  p3b.latent.autoencoder.decoder_gate, or a list of them, one per study autoencoder}, item 8);
+  h6_regret.json ({"regret": {arm: {seed: [regret per scenario]}}}, item 12); contingency.json
+  ({"steps": [the Section 2 contingency steps applied]}, item 14); cost.json ({key: {arm: batched
+  throughput}}, item 11; without it the statement is "unresolved against the coarse solver").
+No writer exists yet for reference_gate.json, cost.json, h6_regret.json, contingency.json and
+decoder_gate_ood.json, nor for the row fields above: their formats are defined here.
 
-The choices made where the PREREG is silent or ambiguous are listed, with line numbers, in AMBIGUITIES
-and copied into every result.
+R6_ITEMS maps each choice the first version of this module had to make to the R6 item that fixes it; OPEN lists
+what R6 still leaves to this code. Both are copied into every result.
 """
 from __future__ import annotations
 
@@ -42,9 +46,10 @@ ALPHA = 0.05
 M_REGISTERED = 1.10              # PREREG 6, H4
 COARSE_MARGIN = 1.10             # PREREG 6, arm C, C+L and cost
 COMPETENCE = 0.10                # PREREG 5.2
-DECODER_FIELD = 0.02             # PREREG 5.1
+H3B_PERM = 10_000                # R6 item 7
+STRATUM = 1.2                    # PREREG 2: RH_ads below / above 1.2 x the step RH at T_ads
 DRAWS = 10_000                   # PREREG 6 (b)
-BOOT_SEED = 0                    # not registered (AMBIGUITIES)
+BOOT_SEED = 0                    # R6 item 3
 C_GRIDS = ("C@16", "C@32", "C@64", "C@128")
 PROJECTED = ("S", "S-M", "S-Pi", "S-L", "U+proj", "U+F+proj")
 H1_CYCLE = {60: 50, 40: 30}      # PREREG 2, data-cost contingency step 2
@@ -59,68 +64,56 @@ STATS = {"H1": ("long_test", "full", "eps", "H1"),
 STAT_NAME = {"H1": "eps_50", "H2": "mean e_1..6 (size 32)", "H4": "mean e_1..6", "H5": "eps_20",
              "e_50": "e_50"}
 
-AMBIGUITIES = [
-    "L391-392, L400-403: (a) 'at alpha_h (Holm-adjusted)' is read as rejection by Holm step-down "
-    "(p.stats.tests.holm), so a hypothesis step-down did not reach fails (a); L401-403 give it only the "
-    "REFUTED interval at its would-be level, which this reading matches.",
-    "L417-422, L47: H4's p-value in the Holm family is the TOST p (the larger of its two one-sided p); "
-    "EQUIVALENT = Holm rejection of it (p <= alpha_h). p3b.stats.tests.tost decides with p < alpha; the "
-    "analysis uses <= throughout, as holm does.",
-    "L419-420: when H4 is demoted the PREREG does not say whether the Holm family shrinks; read as Holm "
-    "over H1 and H2 (k = 2), H4 printed 'unresolved' with its TOST reported at alpha 0.05. "
-    "scripts/power_sim.py computes H1/H2 power at alpha/3 in either case.",
-    "L388-389, L394-397: the log ratio is formed per seed index (the arms of one seed share one "
-    "autoencoder, p3b/train/cells.py); two learned arms with different seed counts (B: S 5, S-L 3; U-long, "
-    "FNO, C+L 3) are compared on their common seeds; a deterministic solver arm (C, MUSCL-C) is broadcast "
-    "over the other arm's seeds. The PREREG does not say how unequal seed counts are paired.",
-    "L462-473: the statistic of the attribution tests is not stated; read as the statistic of each "
-    "hypothesis carrying the row (rows 2-7: H1 eps_50 and/or H2 e at size 32; rows 9, 12: H4's statistic), "
-    "labels marked with the hypotheses they hold for. 'EQUIVALENT by the H4 TOST with the H4 margin' is "
-    "read as the TOST procedure with margin m at alpha 0.05 on that same statistic; the other reading "
-    "(S against U+F on H4's own statistic) is not used.",
-    "L467-468, L419-420: with H4 demoted no margin is registered, so S against U+F is never EQUIVALENT.",
-    "L475-483: the coarse-solver test is not named. Read as the one-sided signed-rank test (6 (a)) of the "
-    "seed-averaged log ratios at alpha 0.05: superiority log(S/X) < 0 without margin, non-inferiority "
-    "log(X/S) < log 1.10; Holm over the C grids and C+L separately per metric and direction; both "
-    "eps_50 and e_50 (B: eps_Q,50), long test, full data. Throughput is not in the per-cell outputs "
-    "(cost.json); without it no claim is printed. The two claims are not mutually exclusive when S and a "
-    "grid have equal throughput and 1 < err_X/err_S < 1.10 (words.coarse_solver_statement then raises).",
-    "L364-368, L354: the competence gate's set and aggregation are not stated; read as the validation set "
-    "(the in-distribution set evaluated before any test set opens), the mean over trajectories and seeds "
-    "of mean e_1..6, per arm, per system and material. The sets table (L207) lists validation's use as "
-    "the decoder gate and H3a only.",
-    "L544: row 1 prints 'the gate outcome only'. The reference gate (5.3) has no registered outcome words "
-    "('reference gate failed' is printed); the decoder gate's is 'not testable' (L301); no comparison is "
-    "computed for a system whose gate failed (L354), and its words count as NOT TESTABLE in Section 7.",
-    "L429-436, L552, L555 against the code: cells.evaluate_cell opens a test set only when h3a_gate is "
-    "'pass', yet rows 8b and 10b need test results with H3a = defect. The analysis accepts 'defect'.",
-    "L436: defects first seen on a test set are reported (test_set_defects) and do not change H3a.",
-    "L409, L51, L438-439: H3b gets the H1 words 'on rho', but those words test a ratio <= 0.8 and an "
-    "interval of a ratio, undefined for a correlation; and no per-trajectory balance drift is stored in "
-    "the per-cell rows (p3b/eval/evaluate.py). H3b is not computed.",
-    "L452-457: H6 does not say whether the 0.01 floor is applied per seed or to seed-averaged regrets; "
-    "read as per-seed log floored ratios, paired by seed, seed-averaged per scenario (as H1). No H6 "
-    "writer exists; the input format is defined here.",
-    "L441-442: the OOD decoder check needs all 5.1 criteria; only the per-field nRMSE is in the floor "
-    "files (round-trip floor rows), so only that part is checked.",
-    "L191-192: R-H1/R-H2 stratified by RH_ads need RH_ads and the step RH per trajectory, not in the rows: "
-    "not computed.",
-    "No rule covers a missing cell (a training or evaluation that never produced its file) or a missing "
-    "trajectory: the test is NOT TESTABLE, listed in 'missing', with p = 1 in the Holm family (k unchanged). "
-    "Failed rollouts are analysed as stored, capped at 0.5 (L327-328).",
-    "L219-222: the contingency steps applied are recorded in no results file; H1's cycle is inferred from "
-    "the stored cycles (60 -> 50, 40 -> 30) and the replication long test may hold 24 trajectories.",
-    "L418-420: one margin m (power.json, from A-primary's SDs) is used for R-H4 and B-H4.",
-    "L398: the bootstrap's random seed is not registered; seed 0 and 10,000 draws for every interval.",
-    "L532-571: the decision list is registered for the primary only; the replication and system B rows "
-    "apply the same list descriptively, without consistency qualifiers.",
-    "A zero error makes the log ratio undefined; such a test is NOT TESTABLE.",
-    "L54-55: R- and B- tests at alpha 0.05 without Holm; their H4 EQUIVALENT at 0.05.",
-    "L561-564: consistency qualifiers are printed for each [H] only, so rows 9 and 12 carry none although "
-    "H4 has consistency words (Section 7).",
-    "L485-491: secondary contrasts have 'intervals, no words' without a level or statistic: HL ratio with "
-    "the 90 % pigeonhole interval on H1's, H2's and H4's statistics where both arms have cells.",
-    "words.consistency_h4 returns INCONSISTENT for 'NOT TESTABLE'; the analysis passes INCONCLUSIVE there.",
+FORMER = [  # (R6 item, the choice the first version made, PREREG line numbers of the draft before R6)
+    (1, "(a) at alpha_h = rejection by Holm step-down (L391-392, L400-403)"),
+    (1, "H4's Holm p is the TOST p; rejection p <= level, tost included (L417-422)"),
+    (1, "H4 demoted: Holm over H1 and H2, k = 2 (L419-420)"),
+    (2, "log ratio per seed index; common seeds for unequal counts; solver arms paired with every seed (L388-397)"),
+    (10, "attribution on the carrying hypothesis's statistic; TOST with m at alpha 0.05 on it (L462-473)"),
+    (10, "H4 demoted: S against U+F never EQUIVALENT (L467-468)"),
+    (11, "coarse-solver test: signed-rank at 0.05, superiority without margin, non-inferiority log 1.10, Holm "
+         "per metric and direction; throughput from cost.json; exclusive claims (L475-483)"),
+    (4, "competence gate on the validation set, mean of mean e_1..6 per arm (L364-368)"),
+    (5, "row 1 words of the reference, decoder and competence gates (L544)"),
+    (6, "test sets open after H3a's final record, pass or defect (L429-436 against cells.evaluate_cell)"),
+    (6, "defects first seen on a test set are reported and do not change H3a (L436)"),
+    (7, "H3b: drift, Spearman rho, permutation p, 90 % interval, words with 0.3 (L409, L438-439)"),
+    (12, "H6: floor per seed, seed-averaged log floored ratio per scenario (L452-457)"),
+    (8, "H5: every 5.1 criterion on the OOD set (L441-442)"),
+    (13, "R-H1/R-H2 stratified by RH_ads from the rows (L191-192)"),
+    (9, "missing cell, trajectory or input file: NOT TESTABLE, listed; failed rollouts capped (L327-328)"),
+    (14, "contingency steps recorded in contingency.json and checked (L219-222)"),
+    (15, "one margin m for R-H4 and B-H4 (L418-420)"),
+    (3, "bootstrap: 10,000 draws, seed 0 (L398)"),
+    (15, "decision list registered for A-primary; R and B rows descriptive, no qualifiers (L532-571)"),
+    (9, "a zero error: NOT TESTABLE"),
+    (15, "R- and B- tests at alpha 0.05 without Holm (L54-55)"),
+    (16, "rows 9 and 12 carry H4's consistency words (L561-564)"),
+    (17, "secondary contrasts: exp(HL) with the 90 % pigeonhole interval on H1's, H2's, H4's statistics (L485-491)"),
+    (18, "NOT TESTABLE counts as INCONCLUSIVE in Section 7 (words.consistency_h4)"),
+]
+R6_ITEMS = [{"item": i, "choice": t} for i, t in FORMER]
+
+OPEN = [
+    "Item 13: the stratum threshold 1.2 x the step RH at T_ads needs the step RH, which no row carries and which "
+    "this module cannot compute without reading the isotherm fit outside the results directory: each row must "
+    "carry RH_step (the step RH at its T_ads). Below = RH_ads < 1.2 RH_step, above = RH_ads >= 1.2 RH_step; "
+    "each stratum reports exp(HL) with its 90 % pigeonhole interval, descriptively.",
+    "Item 11: 'S not shown superior to that X' is read as S not superior to X in either metric (the stricter "
+    "condition on the printed claim).",
+    "Item 9: power.json missing makes H4 NOT TESTABLE (its margin m is unknown; p = 1 in Holm). The required "
+    "gate files (decoder_choice, h3a_gate, reference_gate) still stop the analysis when absent: no system can be "
+    "gated without them.",
+    "Item 4/5: a competence gate with no validation rows for U or S is printed as a gate failure 'competence "
+    "gate not computable' (no registered words).",
+    "Item 7: H3b's error is U's own eps_50, seed-averaged per trajectory, as the drift; rho >= 0.3 inclusive; "
+    "the 90 % interval is the percentile interval of 10,000 trajectory resamples (numpy default_rng(0)).",
+    "Item 8: with several study autoencoders per key in decoder_gate_ood.json, the check passes only if every "
+    "one passes (5.1 'all seeds'); H5's word is still printed, with interpretable false and the note.",
+    "Item 14: without contingency.json the file is listed as missing and the steps are inferred from the stored "
+    "data (60 cycles: none; 40: step 2; a 24-trajectory replication long test: step 4).",
+    "Item 6: p3b/train/cells.evaluate_cell still opens a test set only when h3a_gate.json says 'pass' "
+    "(code owned elsewhere); R6 needs it to open after a final 'defect' record too.",
 ]
 
 
@@ -200,6 +193,21 @@ class _Data:
         self.rows, self.floors, self.files = loaded["rows"], loaded["floors"], loaded["files"]
         self.expected = expected
         self.missing = []
+        self.errors = []
+        cont = self.files.get("contingency.json")
+        if cont is None:
+            self.missing.append({"file": "contingency.json"})
+            self.steps = None
+        else:
+            self.steps = sorted(int(x) for x in cont.get("steps", []))
+
+    def miss_file(self, name):
+        if {"file": name} not in self.missing:
+            self.missing.append({"file": name})
+
+    def error(self, text):
+        if text not in self.errors:
+            self.errors.append(text)
 
     def has(self, key, size, arm):
         return (key, size, arm) in self.expected
@@ -222,6 +230,11 @@ class _Data:
             trajs = got[s]
             n = len(trajs)
             ok_n = n == n_exp or (key == REPL and set_name == "long_test" and n == REPL_CUT)
+            if self.steps is not None and key == REPL and set_name == "long_test":
+                want_n = REPL_CUT if 4 in self.steps else n_exp
+                if n != want_n:
+                    self.error(f"contingency.json (steps {self.steps}) expects {want_n} replication long-test "
+                               f"trajectories; {arm} seed {s} stores {n}")
             if not ok_n or set(trajs) != set(range(n)):
                 entry = {"key": key, "arm": arm, "size": size, "set": set_name, "seed": s,
                          "trajectories_present": n, "expected": n_exp}
@@ -233,6 +246,11 @@ class _Data:
             for r in rows:
                 x = r[metric]
                 if cyc == "H1":
+                    if self.steps is not None and set_name == "long_test":
+                        want_c = 40 if 2 in self.steps else 60
+                        if len(x) != want_c:
+                            self.error(f"contingency.json (steps {self.steps}) expects {want_c} long-test cycles; "
+                                       f"{key} {arm} stores {len(x)} cycles")
                     if len(x) not in H1_CYCLE:
                         raise NotTestable(f"{arm}: {len(x)} stored cycles, H1's cycle undefined")
                     vals.append(x[H1_CYCLE[len(x)] - 1])
@@ -246,6 +264,20 @@ class _Data:
                 raise NotTestable(f"{arm}: seeds hold different trajectories")
             design = di
         return list(want), np.asarray(cols, float).T, design
+
+    def field(self, key, arm, size, set_name, name):
+        """{seed: [row[name] per trajectory]} of an optional row field; NotTestable if a row lacks it."""
+        want = self.expected[(key, size, arm)]
+        got = self.rows.get((key, size, arm, set_name), {})
+        out = {}
+        for s in want:
+            if s not in got:
+                raise NotTestable(f"{arm} ({size}, {set_name}): seed {s} missing")
+            rows = [got[s][t] for t in sorted(got[s])]
+            if any(name not in r or r[name] is None for r in rows):
+                raise NotTestable(f"{arm} ({size}, {set_name}) seed {s}: rows without {name}")
+            out[s] = [float(r[name]) for r in rows]
+        return out
 
     def log_ratio(self, key, arm, against, stat):
         """(seeds, values (n_traj, n_seed)) of log(err_arm / err_against), per seed index; a
@@ -333,11 +365,13 @@ def _gates(data, key):
             raise FileNotFoundError(f"{name} is required in the results directory")
     out, outcomes = {}, []
     ref = files["reference_gate.json"].get(key)
-    if ref not in ("pass", "fail"):
-        raise ValueError(f"reference_gate.json: {key} is {ref!r}, not 'pass' or 'fail'")
-    out["reference"] = ref
-    if ref == "fail":
-        outcomes.append("reference gate failed")
+    if ref == "pass":
+        out["reference"] = "pass"
+    elif isinstance(ref, dict) and ref.get("result") == "fail":
+        out["reference"] = {"result": "fail", "criterion": ref.get("criterion")}
+        outcomes.append(f"the reference gate failed: {ref.get('criterion')}")          # R6 item 5
+    else:
+        raise ValueError(f"reference_gate.json: {key} is {ref!r}, not 'pass' or a failure record")
     dec = files["decoder_choice.json"].get(key)
     if dec is None or dec.get("needs_conv"):
         raise ValueError(f"decoder_choice.json: {key} has no decision ({dec!r})")
@@ -373,10 +407,9 @@ def _gates(data, key):
 # ---- one system --------------------------------------------------------------------------------------
 def _margin(files):
     pw = files.get("power.json")
-    if pw is None:
-        return M_REGISTERED, "registered 1.10 (no power.json in the results directory)"
-    m = pw.get("h4_margin", M_REGISTERED)
-    return m, "power.json"
+    if pw is None or "h4_margin" not in pw:
+        return None, "unknown: no power.json (h4_margin) in the results directory (R6 item 9)"
+    return pw["h4_margin"], "power.json"
 
 
 def _power(files, h, m=None):
@@ -415,7 +448,7 @@ def _attribution_for(data, key, stat, m, demoted, draws):
     res["U+F vs U"] = _beats(data, key, "U+F", "U", stat, draws)
     eq = None
     suf = res["S vs U+F"]
-    if suf is not None and "_x" in suf and not demoted:
+    if suf is not None and "_x" in suf and not demoted and m is not None:
         t = tost(suf["_x"], margin=math.log(m), alpha=ALPHA)
         eq = {"p": t["p"], "equivalent": bool(t["p"] <= ALPHA), "ci90_log": list(t["interval"]), "margin": m}
     res["S vs U+F TOST"] = eq
@@ -458,7 +491,10 @@ def _coarse(data, key, draws):
         return cost.get(a) is not None and cost.get(b) is not None and cost[a] >= cost[b]
 
     superior_all = bool(comps) and all(sup[m][c] for m in sup for c in comps) and all(faster("S", c) for c in comps)
-    noninf_any = any(all(non[m][c] for m in non) and faster(c, "S") for c in comps)
+    # R6 item 11: X non-inferior in both metrics, at no lower throughput, and S not shown superior to X (in
+    # either metric: the stricter reading, OPEN); so the two claims are exclusive
+    noninf_any = any(all(non[m][c] for m in non) and faster(c, "S") and not any(sup[m][c] for m in sup)
+                     for c in comps)
     out["throughput"] = {"S": thr_s, **{c: cost.get(c) for c in comps}} if cost else None
     out["superior_to_all"], out["noninferior_any"] = superior_all, noninf_any
     out["statement"] = W.coarse_solver_statement(superior_all, noninf_any)
@@ -496,27 +532,34 @@ def _h5(data, key, draws):
     r = _directional(_dir_stats(v, draws), ALPHA, None, None, seeds, "H5", "S", "U")
     r["a_holds"] = r["p"] <= ALPHA
     r["word"] = W.directional_word(r["a_holds"], r["b_holds"], r["ratio"], tuple(r["ci_ratio"]))
-    rows = data.floors.get((key, "full", "ood", "U"))
-    if rows:
-        per_seed = {}
-        for s, trajs in rows.items():
-            ef = np.asarray([c for r_ in trajs.values() for c in r_["e_fields"]], float)
-            per_seed[s] = [float(v) for v in ef.mean(axis=0)]
-        ok = all(max(v) <= DECODER_FIELD for v in per_seed.values())
-        r["ood_decoder"] = {"field_nrmse_by_seed": per_seed, "fields_pass": ok,
-                            "outlet_and_balance": "not in the per-cell outputs; not checked"}
-        r["interpretable"] = ok
-    else:
-        r["ood_decoder"], r["interpretable"] = None, None
+    gates = data.files.get("decoder_gate_ood.json")                  # R6 item 8: every 5.1 criterion
+    if gates is None or gates.get(key) is None:
+        if gates is None:
+            data.miss_file("decoder_gate_ood.json")
+        r["ood_decoder"] = _not_testable(f"no decoder_gate_ood.json entry for {key}")
+        r["interpretable"] = "NOT TESTABLE"
+        return r
+    g = gates[key] if isinstance(gates[key], list) else [gates[key]]
+    ok = all(bool(x["passed"]) for x in g)
+    r["ood_decoder"] = {"passed": ok, "gates": g}
+    r["interpretable"] = ok
+    if not ok:
+        r["note"] = "not interpretable as a dynamics result (the OOD decoder error exceeds the 5.1 thresholds)"
     return r
 
 
 def _h6(data, draws):
     f = data.files.get("h6_regret.json")
     if f is None:
-        return {"word": "NOT COMPUTED", "reason": "no h6_regret.json in the results directory"}
+        data.miss_file("h6_regret.json")
+        return _not_testable("no h6_regret.json in the results directory")
     reg = f["regret"]
     seeds = sorted(set(reg["S"]) & set(reg["U"]), key=int)
+    nulls = [{"arm": a, "seed": int(s), "scenario": i} for a in ("S", "U") for s in seeds
+             for i, x in enumerate(reg[a][s]) if x is None]
+    if nulls:                                                        # R6 item 9: never dropped silently
+        return _not_testable("regrets not computed (null) for " + ", ".join(
+            f"{n['arm']} seed {n['seed']} scenario {n['scenario']}" for n in nulls), null_regrets=nulls)
     v = np.log(np.stack([W.h6_ratio(reg["S"][s], reg["U"][s]) for s in seeds], axis=1))
     st = _dir_stats(v, draws)
     r = _directional(st, ALPHA, st["p"] <= ALPHA, None, [int(s) for s in seeds], "H6", "S", "U")
@@ -528,16 +571,78 @@ def _h6(data, draws):
     return r
 
 
-def _system(data, key, m, m_source, draws):
+def _h3b(data, key, n_perm):
+    """H3b (R6 item 7): Spearman's rho between U's balance drift at cycle 50 and its eps_50, both
+    seed-averaged per trajectory; one-sided permutation p (rho > 0, n_perm permutations, seed 0); 90 %
+    percentile interval over n_perm trajectory resamples (seed 0); words.h3b_word."""
+    from scipy import stats as sst
+    try:
+        drift = data.field(key, "U", "full", "long_test", "balance_drift_50")
+        seeds, err, _ = data.matrix(key, "U", "H1")
+    except NotTestable as e:
+        return _not_testable(str(e) + " (U's long-test rows must carry balance_drift_50)")
+    d = np.mean([drift[s] for s in seeds], axis=0)
+    y = err.mean(axis=1)
+    if len(d) != len(y):
+        return _not_testable("balance_drift_50 and eps_50 cover different trajectories")
+    rho, p = W.h3b_test(d, y, n_perm=n_perm, seed=0)
+    rng = np.random.default_rng(0)
+    boot = np.empty(n_perm)
+    for b in range(n_perm):
+        i = rng.integers(0, len(d), len(d))
+        boot[b] = sst.spearmanr(d[i], y[i]).statistic
+    lo, hi = (float(v) for v in np.nanpercentile(boot, [5, 95]))
+    return {"arm": "U", "statistic": "Spearman rho (balance_drift_50, eps_50)", "set": "long_test", "size": "full",
+            "rho": float(rho), "p": float(p), "alternative": "greater", "n_perm": int(n_perm), "ci_level": 0.9,
+            "ci": [lo, hi], "n_traj": int(len(d)), "seeds": seeds, "word": W.h3b_word(p, rho, (lo, hi)),
+            "description": "an association"}
+
+
+def _strata(data, key, draws):
+    """R-H1 and R-H2 by RH_ads below / at-or-above 1.2 x the step RH (R6 item 13), descriptively: exp(HL)
+    with its 90 % pigeonhole interval per stratum."""
+    out = {"threshold_factor": STRATUM}
+    for h in ("H1", "H2"):
+        size = STATS[h][1]
+        try:
+            rh = data.field(key, "S", size, "long_test", "RH_ads")
+            step = data.field(key, "S", size, "long_test", "RH_step")
+            seeds, v = data.log_ratio(key, "S", "U", h)
+        except NotTestable as e:
+            return _not_testable(str(e) + " (the replication's long-test rows must carry RH_ads and RH_step)")
+        s0 = min(rh)
+        below = np.asarray(rh[s0]) < STRATUM * np.asarray(step[s0])
+        res = {}
+        for name, mask in (("below", below), ("above", ~below)):
+            if mask.sum() < 2:
+                res[name] = {"n_traj": int(mask.sum()), "word": "NOT TESTABLE", "reason": "fewer than 2 trajectories"}
+                continue
+            st = _dir_stats(v[mask], draws)
+            lo, hi = _interval(st, ALPHA)
+            res[name] = {"n_traj": int(mask.sum()), "ratio": math.exp(st["hl"]),
+                         "ci90_ratio": [math.exp(lo), math.exp(hi)], "seeds": seeds}
+        out[h] = res
+    return out
+
+
+def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
     out = {"gates": _gates(data, key), "tests": {}}
     h3a = data.files["h3a_gate.json"].get(key)
+    fixes = []
+    if isinstance(h3a, dict):                                        # R6 item 6: the final record
+        fixes = list(h3a.get("fixes", []))
+        h3a = h3a.get("record")
     if h3a not in ("pass", "defect"):
-        raise ValueError(f"h3a_gate.json: {key} is {h3a!r}, not 'pass' or 'defect'")
+        raise ValueError(f"h3a_gate.json: {key} is {h3a!r}, not a final 'pass' or 'defect' record")
     out["h3a"] = h3a
+    out["h3a_fixes"] = fixes
     if out["gates"]["failed"]:
         return out
     primary = key == PRIMARY
     demoted = m == "demoted"
+    no_margin = m is None
+    if no_margin:
+        data.miss_file("power.json")
     t = out["tests"]
     # H1, H2: directional statistics; H4: TOST p
     st, pre4, pvals = {}, None, {}
@@ -553,9 +658,12 @@ def _system(data, key, m, m_source, draws):
         seeds4, v4 = data.log_ratio(key, "S", "U", "H4")
         x4 = v4.mean(axis=1)
         pre4 = (seeds4, v4, x4)
+        if no_margin:
+            raise NotTestable("power.json missing: H4's margin m is unknown")
         if not demoted:
             pvals["H4"] = tost(x4, margin=math.log(m), alpha=ALPHA)["p"]
     except NotTestable as e:
+        pre4 = None
         t["H4"] = _not_testable(str(e), arm="S", against="U", statistic=STAT_NAME["H4"])
         if not demoted:
             pvals["H4"] = 1.0
@@ -582,12 +690,11 @@ def _system(data, key, m, m_source, draws):
     if primary:
         t["H5"] = _h5(data, key, draws)
         t["H6"] = _h6(data, draws)
-        t["H3b"] = {"word": "NOT COMPUTED", "reason": "no per-trajectory balance drift in the per-cell rows; "
-                    "the H1 words are undefined for rho (AMBIGUITIES)"}
+        t["H3b"] = _h3b(data, key, n_perm)
         for h in ("H1", "H2", "H4", "H5"):          # INCONCLUSIVE is printed with the rule's power (PREREG 6)
             t[h]["power"] = _power(data.files, h, m)
     if key == REPL:
-        t["stratified_by_RH"] = {"word": "NOT COMPUTED", "reason": "RH_ads and the step RH are not in the rows"}
+        t["stratified_by_RH"] = _strata(data, key, draws)
     out["attribution"] = {h: _attribution_for(data, key, h, m, demoted, draws) for h in ("H1", "H2", "H4")}
     out["coarse"] = _coarse(data, key, draws)
     out["secondary"] = _secondary(data, key, draws)
@@ -622,7 +729,7 @@ def _grouped(labels_by_h):
     return [f"{lab} ({', '.join(where[lab])})" for lab in order]
 
 
-def _headline(sysres, m, consistency=None, power=None):
+def _headline(sysres, m, consistency=None, power=None, registered=True):
     if sysres["gates"]["failed"]:
         return {"row": "1", "carrying": [], "sentence": "; ".join(sysres["gates"]["outcomes"])}
     h1, h2 = _word(sysres, "H1"), _word(sysres, "H2")
@@ -643,36 +750,39 @@ def _headline(sysres, m, consistency=None, power=None):
     else:
         labels = []
     cons = {h: consistency[h] for h in carrying} if consistency else {}
-    mm = m if m != "demoted" else M_REGISTERED
+    if row in ("9", "12") and consistency and "H4" in consistency:   # R6 item 16: H4 carries rows 9 and 12
+        labels = labels + [f"H4: second isotherm {consistency['H4'][0]}, system B {consistency['H4'][1]}"]
+    mm = m if isinstance(m, (int, float)) else M_REGISTERED          # printed only with EQUIVALENT
     sentence = W.compose_headline(row, carrying, h1, h2, labels, cons, sysres["coarse"]["statement"],
-                                  h4, mm)
+                                  h4, mm, qualifiers=registered)     # R6 item 15: R and B rows without qualifiers
     return {"row": row, "carrying": carrying, "sentence": sentence}
 
 
-def analyse(results_dir: str, draws: int = DRAWS, expected: dict | None = None) -> dict:
+def analyse(results_dir: str, draws: int = DRAWS, n_perm: int = H3B_PERM, expected: dict | None = None) -> dict:
     """The confirmatory analysis of every system from the files under results_dir (module docstring).
-    draws: bootstrap draws (registered 10,000). expected: {(key, size, row arm): seeds}, by default the
-    registered design (expected_cells)."""
+    draws: bootstrap draws (registered 10,000, R6 item 3); n_perm: H3b's permutations and trajectory
+    resamples (registered 10,000, item 7); expected: {(key, size, row arm): seeds}, by default the registered
+    design (expected_cells)."""
     data = _Data(load_results(results_dir), expected or expected_cells())
     m, m_source = _margin(data.files)
-    systems = {k: _system(data, k, m, m_source, draws) for k in KEYS}
+    systems = {k: _system(data, k, m, m_source, draws, n_perm) for k in KEYS}
     rep = {}
     for h in ("H1", "H2", "H4"):
         p = _word(systems[PRIMARY], h)
         o = {"second isotherm": _word(systems[REPL], h), "system B": _word(systems[SYS_B], h)}
         if h == "H4":
-            fix = lambda w: "INCONCLUSIVE" if w == "NOT TESTABLE" else w  # noqa: E731
-            rep[h] = {k: W.consistency_h4(fix(p), fix(w)) for k, w in o.items()}
+            rep[h] = {k: W.consistency_h4(p, w) for k, w in o.items()}       # R6 item 18
         else:
             rep[h] = {k: W.consistency(p, w) for k, w in o.items()}
-    cons = {h: (rep[h]["second isotherm"], rep[h]["system B"]) for h in ("H1", "H2")}
+    cons = {h: (rep[h]["second isotherm"], rep[h]["system B"]) for h in ("H1", "H2", "H4")}
     power = {h: _power(data.files, h, m) for h in ("H1", "H2", "H4")}
     for k in KEYS:
         systems[k]["headline"] = _headline(systems[k], m, cons if k == PRIMARY else None,
-                                           power if k == PRIMARY else None)
+                                           power if k == PRIMARY else None, registered=k == PRIMARY)
         if k != PRIMARY:
             systems[k]["headline"]["registered"] = False
     systems[PRIMARY]["headline"]["registered"] = True
-    return {"systems": systems, "replication": rep, "missing": data.missing, "h4_margin": m,
-            "h4_margin_source": m_source, "draws": draws, "bootstrap_seed": BOOT_SEED,
-            "ambiguities": list(AMBIGUITIES)}
+    return {"systems": systems, "replication": rep, "missing": data.missing, "errors": data.errors,
+            "h4_margin": m, "h4_margin_source": m_source, "draws": draws, "bootstrap_seed": BOOT_SEED,
+            "n_perm": n_perm, "contingency_steps": data.steps, "r6_items": [dict(x) for x in R6_ITEMS],
+            "open": list(OPEN)}

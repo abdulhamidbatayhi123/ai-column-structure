@@ -55,8 +55,9 @@ def attribution(s_beats: dict, uf_beats_u: bool, s_uf_equivalent: bool) -> list:
 
 
 def coarse_solver_statement(superior_to_all: bool, noninferior_any: bool) -> str:
-    if superior_to_all and noninferior_any:
-        raise ValueError("S cannot be superior to every coarse grid while one is non-inferior to S")
+    """The three-way statement (PREREG 6; R6 item 11). The claims are exclusive: "unnecessary" needs some X
+    non-inferior to S and S not shown superior to that X, so S superior to every X leaves only "useful"
+    (both flags true gives "useful")."""
     if superior_to_all:
         return "useful against the coarse solver"
     if noninferior_any:
@@ -76,7 +77,8 @@ def consistency(p: str, o: str) -> str:
 
 
 def consistency_h4(p: str, o: str) -> str:
-    if "INCONCLUSIVE" in (p, o) or "unresolved" in (p, o):
+    """Section 7's H4 words; NOT TESTABLE counts as INCONCLUSIVE (R6 item 18)."""
+    if {"INCONCLUSIVE", "unresolved", "NOT TESTABLE"} & {p, o}:
         return "NOT INFORMATIVE"
     if p == o:
         return "CONSISTENT"
@@ -152,12 +154,13 @@ SHORT = {"H1": "stability", "H2": "data efficiency"}
 
 
 def compose_headline(row: str, carrying: list, h1: str, h2: str, attribution: list, consistency: dict,
-                     coarse: str, h4: str, m: float) -> str:
+                     coarse: str, h4: str, m: float, qualifiers: bool = True) -> str:
     """The printed headline (PREREG Section 8): the row's text with [H] filled; "+ no [stability |
     data efficiency]" and "(REVERSED)" for the other hypothesis; an EQUIVALENT H4's margin; then the
     qualifiers in order: attribution, consistency words (a SUPPORTED hypothesis INCONSISTENT on the
     second isotherm or on system B is demoted: "pays" -> "helps in one setting", naming where it
-    holds), and the coarse-solver statement. consistency: {H: (word second isotherm, word system B)}."""
+    holds), and the coarse-solver statement. consistency: {H: (word second isotherm, word system B)}.
+    qualifiers=False returns the row's text alone (the replication's and B's descriptive rows, R6 item 15)."""
     text = dict((lab, t) for lab, _, t in ROWS)[row]
     words = {"H1": h1, "H2": h2}
     demoted = [h for h in carrying if words[h] == "SUPPORTED" and "INCONSISTENT" in consistency.get(h, ())]
@@ -177,6 +180,8 @@ def compose_headline(row: str, carrying: list, h1: str, h2: str, attribution: li
             text = text.rstrip(".") + f" + no {SHORT[other]}" + (" (REVERSED)" if "REVERSED" in words[other] else "") + "."
     if h4 == "EQUIVALENT":
         text = text.rstrip(".") + f" (accuracy equivalent within ±{(m - 1) * 100:.0f} %)."
+    if not qualifiers:
+        return text
     quals = list(attribution)
     for h in carrying:
         if h in consistency:
@@ -195,6 +200,19 @@ def h3b_test(drift, error, n_perm: int = 10_000, seed: int = 0):
     rng = np.random.default_rng(seed)
     perm = np.array([st.spearmanr(drift, rng.permutation(error)).statistic for _ in range(n_perm)])
     return rho, float((1 + np.sum(perm >= rho)) / (n_perm + 1))
+
+
+H3B_RHO = 0.3   # R6 item 7: the role 0.8 plays for a ratio
+
+
+def h3b_word(p: float, rho: float, ci, alpha: float = 0.05, threshold: float = H3B_RHO) -> str:
+    """H3b's words for Spearman's rho (R6 item 7): SUPPORTED if p <= alpha and rho >= 0.3; SMALL if p <= alpha
+    and rho < 0.3; REFUTED if the 90 % interval lies entirely below 0.3; INCONCLUSIVE otherwise."""
+    if p <= alpha:
+        return "SUPPORTED" if rho >= threshold else "SMALL"
+    if ci[1] < threshold:
+        return REFUTED
+    return "INCONCLUSIVE"
 
 
 def h6_ratio(regret_s, regret_u, floor: float = 0.01):

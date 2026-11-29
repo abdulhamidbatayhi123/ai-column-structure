@@ -9,7 +9,8 @@ The unit is a test trajectory; its value is the seed-averaged log error ratio ar
 - pigeonhole_bootstrap: seeds are crossed with trajectories, so each draw resamples the
   trajectories and the seeds independently, once each, and recomputes the seed averages from
   the drawn seeds (Owen, Ann. Appl. Stat. 1, 386-411, 2007).
-- tost: two paired one-sided t-tests on the log ratios with margin +-log m.
+- tost: two paired one-sided t-tests on the log ratios with margin +-log m; equivalent when the larger
+  one-sided p is <= alpha (every rejection is p <= level, R6 item 1).
 - holm: step-down Holm; alpha_h = alpha / (k - r + 1) for the r-th smallest p; for a
   hypothesis that step-down did not reach, the level it would have had if step-down continued.
 """
@@ -85,7 +86,8 @@ def tost(x, margin: float, alpha: float) -> dict:
     p_lower = 1.0 - st.t.cdf((m + margin) / se, n - 1)      # H0: mean <= -margin
     p_upper = st.t.cdf((m - margin) / se, n - 1)            # H0: mean >= +margin
     half = st.t.ppf(1 - alpha, n - 1) * se
-    return {"equivalent": bool(max(p_lower, p_upper) < alpha), "p": float(max(p_lower, p_upper)),
+    p = float(max(p_lower, p_upper))
+    return {"equivalent": bool(p <= alpha), "p": p,                       # p <= level (PREREG 6, R6 item 1)
             "interval": (float(m - half), float(m + half)), "mean": float(m)}
 
 

@@ -2,7 +2,7 @@
 
     python scripts/analyse.py <results dir> <out.json> [--draws 10000]
 
-Reads only files under <results dir> (p3b.stats.analysis documents which), writes the full result as
+Reads only files under <results dir> (p3b.stats.analysis documents which; PREREG 6, R6), writes the full result as
 JSON to <out.json> and prints, per system and material, the gate outcome, the H1, H2 and H4 words, the
 headline row and its sentence, then the Section 7 consistency words and any missing cells.
 """
@@ -31,8 +31,10 @@ def _summary(res) -> str:
         lines.append(f"{h}: second isotherm {v['second isotherm']}, system B {v['system B']}")
     if res["missing"]:
         lines.append(f"missing: {len(res['missing'])} entries (see the JSON)")
-    lines.append(f"H4 margin {res['h4_margin']} ({res['h4_margin_source']}); {len(res['ambiguities'])} "
-                 "recorded PREREG ambiguities in the JSON")
+    for e in res["errors"]:
+        lines.append(f"ERROR: {e}")
+    lines.append(f"H4 margin {res['h4_margin']} ({res['h4_margin_source']}); {len(res['open'])} choices R6 leaves "
+                 "open, listed in the JSON")
     return "\n".join(lines)
 
 
