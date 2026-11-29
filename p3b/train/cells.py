@@ -59,9 +59,15 @@ class Cell:
     size: object
     seed: int
     evaluate_also: tuple = ()
+    ladder: tuple = ()          # the H3a fixes this cell is trained under (p3b.ladder; retrained arms only)
 
 
-def cells() -> list:
+def cells(ladder: dict | None = None) -> list:
+    """The study's cells; `ladder` {key: fixes} (p3b.ladder.from_gate) puts each key's H3a fixes on its retrained
+    arms (S, S-M, S-Pi, S-L), which then train under them with their own job names."""
+    from p3b.ladder import RETRAINED, check
+    from p3b.pilot.rules import pilot_key
+    ladder = ladder or {}
     out = []
     for arm, cols in DESIGN:
         for system, material, size, n in cols:
@@ -70,7 +76,8 @@ def cells() -> list:
                 also = ("U+proj",)
             elif arm == "U+F":
                 also = ("U+F+proj",)
-            out += [Cell(arm, system, material, size, s, also) for s in range(n)]
+            fixes = tuple(check(ladder.get(pilot_key(system, material), ()))) if arm in RETRAINED else ()
+            out += [Cell(arm, system, material, size, s, also, fixes) for s in range(n)]
     return out
 
 
@@ -84,7 +91,8 @@ def job_name(c: Cell) -> str:
     if "|" in c.arm:                                  # a sensitivity cell, e.g. "U|noise"
         base, kind = c.arm.split("|")
         return f"p3b-{_ARM[base]}{_SENS[kind]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
-    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
+    tag = f"-x{len(c.ladder)}" if c.ladder else ""          # retrained under the H3a ladder (p3b.ladder)
+    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}{tag}"
 
 
 def ae_job_name(c: Cell) -> str:
@@ -419,6 +427,8 @@ def _build(cell, pilot, q, ds, out_dir):
               if "width" in q else matched_widths(d, k, cell.system, nc, n_ch, n_out))
     width = widths[cell.arm]
     kind = "U" if cell.arm == "U-long" else cell.arm
+    from p3b.ladder import config as ladder_config
+    lad = ladder_config(cell.arm, cell.ladder, pilot.get("h_steps"), pilot.get("kappa"))   # the cell's own fixes
     phys = _physics(cell.system, cell.material, ds)
     ae_meta, ae, lf, terms = None, None, None, None
     torch.manual_seed(cell.seed)
@@ -434,16 +444,16 @@ def _build(cell, pilot, q, ds, out_dir):
         dyn = UFDynamics(d, k, width, cell.system, time_scale=ts)
         terms = TermsStandardiser.fit(lf, ae, std, ds)
     elif kind in ("S", "S-M", "S-Pi"):
-        dyn = SDynamics(d, k, lf, kappa=pilot["kappa"], width=width, metriplectic=kind != "S-M",
+        dyn = SDynamics(d, k, lf, kappa=lad["kappa"], width=width, metriplectic=kind != "S-M",
                         port_projection=kind != "S-Pi", time_scale=ts)
     elif kind == "S-L":
-        dyn = SLDynamics(d, k, lf, kappa=pilot["kappa"], width=width, time_scale=ts)
+        dyn = SLDynamics(d, k, lf, kappa=lad["kappa"], width=width, time_scale=ts)
     elif kind == "FNO":
         dyn = FNO1d(nc, n_ch, n_out, k, width=width)
     else:
         raise ValueError(f"unknown arm {cell.arm!r}")
-    arm = Arm(kind, dyn, ae, std, lf, terms=terms)
-    meta = {"autoencoder": ae_meta, "time_scale": ts, "width": width,
+    arm = Arm(kind, dyn, ae, std, lf, terms=terms, integrator=lad["integrator"])
+    meta = {"autoencoder": ae_meta, "time_scale": ts, "width": width, "ladder": lad,
             "widths_matched_to_S_params": widths.get("_S_params")}
     return arm, phys, terms, meta
 
@@ -489,7 +499,7 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
     if prev is not None:
         check_resume(prev, fp)
     hist = train(arm, ds, TrainConfig(lr=pilot["lr"][cell.arm], iterations=iters, seed=cell.seed,
-                                      h_steps=pilot["h_steps"], n_windows=q.get("n_windows", 8),
+                                      h_steps=meta["ladder"]["h_steps"], n_windows=q.get("n_windows", 8),
                                       n_steps=q.get("n_steps", 20), checkpoint=ckpt, deadline=deadline))
     if "stopped_at" in hist:                                   # the session ends; a later one resumes
         return _write_resume(out_dir, cell, hist["stopped_at"], iters, ckpt, fp)
@@ -522,11 +532,42 @@ def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
         n_cycles = q.get("n_cycles", ds.X.shape[1])
         for name in (cell.arm,) + tuple(cell.evaluate_also):
             ev_kind = {"U+proj": "U+proj", "U+F+proj": "U+F+proj"}.get(name, arm.kind)
-            ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms)
-            for r in evaluate(ev, ds, phys, n_cycles, pilot["h_steps"], pilot["floors"], pilot["tau_S"], cell.seed):
-                r.update(arm=name, set=set_name, design_index=int(load_meta(files[r["trajectory"]])["point"]["index"]))
+            lad = _ladder_of(cell, name, pilot)
+            ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms, integrator=lad["integrator"])
+            for r in evaluate(ev, ds, phys, n_cycles, lad["h_steps"], pilot["floors"], pilot["tau_S"], cell.seed):
+                r.update(arm=name, set=set_name, design_index=int(load_meta(files[r["trajectory"]])["point"]["index"]),
+                         ladder=lad)
                 rows.append(r)
     return rows
+
+
+def _ladder_of(cell, name: str, pilot: dict) -> dict:
+    """The ladder config of an evaluated arm: a retrained arm its cell's fixes, U+proj and U+F+proj the fixes in
+    pilot["ladder"] (the H3a record's at evaluation), every other arm none (p3b.ladder.config)."""
+    from p3b.ladder import RETRAINED
+    from p3b.ladder import config as ladder_config
+    fixes = cell.ladder if name in RETRAINED else pilot.get("ladder", ())
+    return ladder_config(name, fixes, pilot["h_steps"], pilot.get("kappa"))
+
+
+def _under_record(cell, pilot: dict, h3a, root: str | None):
+    """The pilot of a test-set evaluation: pilot["ladder"] set to the final H3a record's fixes; PermissionError when
+    a retrained arm's own fixes (and those its training results file recorded) differ from the record's (review M1)."""
+    from p3b.ladder import RETRAINED
+    if h3a is None:
+        return pilot
+    fixes = list(h3a["fixes"] or [])
+    if cell.arm in RETRAINED:
+        trained = list(cell.ladder)
+        if root is not None:
+            hits = glob.glob(os.path.join(str(root), "**", job_name(cell) + ".json"), recursive=True)
+            if hits:
+                with open(hits[0]) as f:
+                    trained = list((json.load(f)["meta"].get("ladder") or {}).get("fixes", trained))
+        if trained != fixes or list(cell.ladder) != fixes:
+            raise PermissionError(f"H3a: the record's fixes {fixes} differ from the ladder {list(cell.ladder)} "
+                                  f"(trained: {trained}) of {job_name(cell)}: retrain it under the record's fixes")
+    return dict(pilot, ladder=fixes)
 
 
 def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: dict, gate: dict,
@@ -549,6 +590,7 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
     if cell.arm in SOLVER_ARMS:
         return _solver_cell(cell, data_dir, out_dir, pilot, q, (set_name,), train=False, weights_from=weights_from,
                             h3a=h3a)
+    pilot = _under_record(cell, pilot, h3a, weights_from or out_dir)
     wpath = _find_weights(cell, weights_from or out_dir)
     train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
     ds = load_set(train_files)
@@ -594,15 +636,18 @@ def floor_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: di
     lf = LatentFunctionals(ae.decode, std, phys, cell.system, train.n_cells)
     ds = load_set(files)
     n_cycles = q.get("n_cycles", ds.X.shape[1])
-    both = decoder_floor(ae, std, lf, ds, phys, n_cycles, pilot["h_steps"], pilot["floors"], pilot["tau_S"],
-                         seed=cell.seed)
+    from p3b.ladder import config as ladder_config
+    lad = ladder_config("U+proj", (h3a or {}).get("fixes") or pilot.get("ladder", ()), pilot["h_steps"],
+                        pilot.get("kappa"))                                  # the projected floor is U+proj's step
+    both = decoder_floor(ae, std, lf, ds, phys, n_cycles, lad["h_steps"], pilot["floors"], pilot["tau_S"],
+                         seed=cell.seed, integrator=lad["integrator"])
     from p3b.gates import load_meta
     for rows in both.values():
         for r in rows:
             r.update(set=set_name, design_index=int(load_meta(files[r["trajectory"]])["point"]["index"]))
     meta = {"autoencoder": ae_meta, "autoencoder_job": ae_job_name(cell), "system": cell.system,
             "material": cell.material, "size": cell.size, "seed": cell.seed, "set": set_name, "pilot": pilot,
-            "n_cycles": n_cycles, "h3a": h3a}
+            "n_cycles": n_cycles, "h3a": h3a, "ladder": lad}
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{ae_job_name(cell)}_floor_{set_name}.json")
     write_floor(path, both, meta)
@@ -801,7 +846,7 @@ def cost_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, 
     if not files:
         raise FileNotFoundError(f"no long_test trajectories under {data_dir}")
     workers = q.get("cost_workers", co.THREADS)
-    costs = {}
+    costs, ladders = {}, {}
     if cell.arm in SOLVER_ARMS:
         first = load_set(files[:1])
         ns, nc = first.X.shape[2], first.n_cells
@@ -820,6 +865,7 @@ def cost_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, 
             thr, _ = co.parallel_throughput(runs, len(runs), n_cycles, workers=workers)
             costs[name] = {"throughput": float(thr), "latency": float(co.latency(runs[0], n_cycles))}
     else:
+        pilot = _under_record(cell, pilot, h3a, weights_from or out_dir)
         wpath = _find_weights(cell, weights_from or out_dir)
         train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
         train = load_set(train_files)
@@ -828,16 +874,18 @@ def cost_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, 
         arm.dyn.load_state_dict(torch.load(wpath))
         ds = load_set(files)
         n_cycles = q.get("n_cycles", ds.X.shape[1])
-        h = pilot["h_steps"]
         for name in (cell.arm,) + tuple(cell.evaluate_also):
             ev_kind = {"U+proj": "U+proj", "U+F+proj": "U+F+proj"}.get(name, arm.kind)
-            ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms)
+            lad = ladders[name] = _ladder_of(cell, name, pilot)
+            h = lad["h_steps"]
+            ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms, integrator=lad["integrator"])
             thr = co.throughput(lambda: ro.rollouts(ev, ds, n_cycles, h, batch=len(files)), len(files), n_cycles)
             lat = co.latency(lambda: ro.rollout(ev, ds, 0, n_cycles, h), n_cycles)
             costs[name] = {"throughput": float(thr), "latency": float(lat)}
     res = {"key": key, "arm": cell.arm, "system": cell.system, "material": cell.material, "set": "long_test",
            "n_traj": len(files), "n_cycles": int(n_cycles), "threads": co.THREADS,
-           "workers": workers if cell.arm in SOLVER_ARMS else None, "h3a": h3a, "commit": git_commit(), "cost": costs}
+           "workers": workers if cell.arm in SOLVER_ARMS else None, "h3a": h3a, "commit": git_commit(), "cost": costs,
+           "ladder": ladders or None}
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{job_name(cell)}_cost.json")
     _atomic_json(path, res)

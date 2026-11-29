@@ -364,3 +364,18 @@ def test_h6_chunk_collect_cli(tmp_path):
     out = tmp_path / "h6_regret.json"
     h6_chunk.main(["--collect", str(rdir), str(out), "--expect", "1"])
     assert json.load(open(out))["scenarios"][0]["index"] == 0
+
+
+def test_h6_reference_job_reads_the_grid_from_contingency(tmp_path, monkeypatch):
+    """Review minor 3: the reference job's N_z is the study's (contingency step 1 halves it), not a fixed 2048."""
+    from kaggle import h6_chunk
+    seen = []
+    monkeypatch.setattr(h6, "reference_job", lambda sc, root, out, n, N_z: seen.append(N_z) or "x")
+    pilot = tmp_path / "pilot.json"
+    pilot.write_text(json.dumps({"css": {h6.KEY: 13}}))
+    base = ["--reference", "0", "--out", str(tmp_path / "o"), "--pilot", str(pilot)]
+    h6_chunk.main(base + ["--contingency", str(tmp_path / "none.json")])
+    cont = tmp_path / "contingency.json"
+    cont.write_text(json.dumps({"steps": [1], "halvings": 1}))
+    h6_chunk.main(base + ["--contingency", str(cont)])
+    assert seen == [2048, 1024]

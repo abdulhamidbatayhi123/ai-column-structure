@@ -40,7 +40,11 @@ def main(argv=None):
     ap.add_argument("--decoder-choice", default=os.path.join(ROOT, "results", "decoder_choice.json"))
     ap.add_argument("--weights-from", default="/kaggle/input")
     ap.add_argument("--search-root", default="/kaggle/input")
-    ap.add_argument("--nz", type=int, default=2048, help="--reference: the reference grid (PREREG 2)")
+    ap.add_argument("--nz", type=int, default=None,
+                    help="--reference: the reference grid; default the study's (p3b.records.study_nz of --contingency)")
+    ap.add_argument("--contingency", default=os.path.join(ROOT, "results", "contingency.json"))
+    ap.add_argument("--gate", default=os.path.join(ROOT, "results", "h3a_gate.json"),
+                    help="--search: the H3a fixes per key (p3b.ladder.from_gate): S is the cell retrained under them")
     a = ap.parse_args(argv)
     from p3b import h6
     if a.collect:
@@ -53,17 +57,27 @@ def main(argv=None):
         pilot = json.load(f)
     n_cycles = n_cycles_from(pilot)
     if a.reference is not None:
-        print(h6.reference_job(a.reference, a.search_root, a.out, n_cycles, N_z=a.nz), flush=True)
+        nz = a.nz
+        if nz is None:                    # the study's grid: contingency step 1 halves it (review minor 3)
+            from p3b.records import study_nz
+            cont = None
+            if os.path.exists(a.contingency):
+                with open(a.contingency) as f:
+                    cont = json.load(f)
+            nz = study_nz(cont, "A")
+        print(h6.reference_job(a.reference, a.search_root, a.out, n_cycles, N_z=nz), flush=True)
         return
-    from kaggle.train_chunk import cell_pilot, data_dir
+    from kaggle.train_chunk import _with_ladder, cell_pilot, data_dir
     from p3b.train.cells import cells
     arm, seed, sc = a.search[0], int(a.search[1]), int(a.search[2])
-    c = next(c for c in h6.h6_cells(cells()) if c.arm == arm and c.seed == seed)
+    from p3b.ladder import from_gate
+    lad = from_gate(a.gate)
+    c = next(c for c in h6.h6_cells(cells(lad)) if c.arm == arm and c.seed == seed)
     choice = {}
     if arm in h6.LATENT:
         with open(a.decoder_choice) as f:
             choice = json.load(f)
-    print(h6.search_job(arm, seed, sc, a.out, cell_pilot(c, pilot, choice), n_cycles, data_dir(c),
+    print(h6.search_job(arm, seed, sc, a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), n_cycles, data_dir(c),
                         a.weights_from), flush=True)
 
 

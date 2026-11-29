@@ -23,6 +23,7 @@ import torch
 
 from p3b.eval.violations import normalisers, step_residuals
 from p3b.latent.arms_structured import projected_rk4_step, structured_step
+from p3b.latent.discrete_gradient import dg_projected_step, dg_structured_step
 from p3b.latent.arms_unstructured import count_params, penalty_loss, penalty_weight
 from p3b.latent.autoencoder import cosine_lr
 from p3b.latent.data import windows
@@ -30,6 +31,7 @@ from p3b.latent.integrate import rk4_step, stage_quadrature
 
 PROJECTED = ("S", "S-M", "S-Pi", "S-L")
 KINDS = ("U", "U+F", "P", "S", "S-M", "S-Pi", "S-L", "FNO", "U+proj", "U+F+proj")
+INTEGRATORS = ("rk4", "discrete-gradient")
 FLAG_KEYS = ("rank_deficient", "kappa_binds", "projection_rank_deficient")
 
 
@@ -92,10 +94,14 @@ class TermsStandardiser:
 class Arm:
     """A learned arm in training: its dynamics module and how it steps."""
 
-    def __init__(self, kind: str, dyn, ae, std, lf, terms: TermsStandardiser | None = None):
+    def __init__(self, kind: str, dyn, ae, std, lf, terms: TermsStandardiser | None = None, integrator: str = "rk4"):
         if kind not in KINDS:
             raise ValueError(f"unknown arm kind {kind!r}; known: {KINDS}")
+        if integrator not in INTEGRATORS:
+            raise ValueError(f"unknown integrator {integrator!r}; known: {INTEGRATORS}")
         self.kind, self.dyn, self.ae, self.std, self.lf, self.terms = kind, dyn, ae, std, lf, terms
+        # the projected arms' step: RK4 + projection, or the discrete-gradient step (H3a fix 2, p3b.ladder)
+        self.integrator = integrator
         if kind.startswith("U+F") and terms is None:
             raise ValueError("U+F needs a TermsStandardiser")
 
@@ -109,14 +115,21 @@ class Arm:
         info = {}
         for _ in range(h_steps):
             if self.kind in PROJECTED:
-                z, fl = structured_step(self.dyn, z, feat, raw, h)
+                if self.integrator == "discrete-gradient":
+                    z, fl = dg_structured_step(self.dyn, z, feat, raw, h)
+                else:
+                    z, fl = structured_step(self.dyn, z, feat, raw, h)
             else:
                 if self.kind.startswith("U+F"):
                     f = lambda x: self.dyn(x, feat, self.terms.transform(self.lf.evaluate(x, raw)))  # noqa: E731
                 else:
                     f = lambda x: self.dyn(x, feat)  # noqa: E731
                 if self.kind.endswith("+proj"):          # U+proj, U+F+proj: S's projection, no retraining
-                    z, fl = projected_rk4_step(f, z, raw, h, self.lf)
+                    if self.integrator == "discrete-gradient":
+                        z, fl = dg_projected_step(f, z, raw, h, self.lf)
+                        info["dg_unconverged"] = info.get("dg_unconverged", fl["dg_unconverged"]) | fl["dg_unconverged"]
+                    else:
+                        z, fl = projected_rk4_step(f, z, raw, h, self.lf)
                     fl = {k_: v for k_, v in fl.items()
                           if k_ in ("Q_E", "Q_N", "Q_S", "rank_deficient")}
                     for k_, v in fl.items():

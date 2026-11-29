@@ -9,7 +9,8 @@ All gates read only the coarse npz written by p3b.store.Coarsener (via p3b.gener
     before the fine state was discarded (rate identities <= 1e-12; production >= 0 above the floor);
   * closure_ok: the integrated closure with cumulative-flux states, <= 10 x rtol;
   * production_ready: not a smoke output (no cycle override, the design's cycle count);
-  * floor_share: fine cell-snapshots below the concentration/loading floor, < 0.01;
+  * floor_share: fine cell-snapshots below the concentration/loading floor (reported, PREREG 5.3; FLOOR_SHARE_TOL
+    is a data-quality warning level, not a reference-gate criterion);
   * css_cycle: the first cycle k >= 2 (1-based) whose release W_k satisfies
     |W_k - W_(k-1)| / |W_k| < CSS_TOL. W is water released in the desorption half (A) or
     energy released in the discharge half (B), net of the inlet, over the whole half: from

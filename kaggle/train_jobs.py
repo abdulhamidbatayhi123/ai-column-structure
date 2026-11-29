@@ -13,7 +13,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from p3b import envcheck  # noqa: E402
-from p3b.train.cells import GATED_SETS, LEARNED_WITH_AE, SOLVER_ARMS, ae_job_name, cells, gate_specs, job_name  # noqa: E402
+from p3b.train.cells import (GATED_SETS, LEARNED_WITH_AE, SOLVER_ARMS, VALIDATION_SETS, ae_job_name, cells,  # noqa: E402
+                             gate_specs, job_name)
 
 KIT = "abdulhamidbatayhi/p3b-reference-kit"
 # four one-thread jobs per Kaggle session (PREREG 11; freeze decision 2 (i)): 1.99 x the throughput of one job,
@@ -42,6 +43,26 @@ def build_jobs(cs, kit_slug: str = KIT) -> dict:
             job["depends_on"] = [ae_job_name(c)]
         jobs.append(job)
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": list(ae_jobs.values()) + jobs}
+
+
+def ladder_jobs(cs, ladder: dict) -> list:
+    """Under the H3a ladder (p3b.ladder; review M1): the retrained arms' jobs come from build_jobs(cells(ladder))
+    under their -x<n> names; the projected twins U+proj and U+F+proj are re-evaluated on the validation sets with U's
+    and U+F's weights (no retraining), one job per cell with a twin and set, for H3a's derivation. Their files keep the
+    evaluate_cell names (<cell>_<set>.json); each row carries its ladder config."""
+    from p3b.pilot.rules import pilot_key
+    jobs = []
+    for c in cs:
+        fixes = ladder.get(pilot_key(c.system, c.material)) or []
+        if not c.evaluate_also or not fixes:
+            continue
+        for set_name in VALIDATION_SETS:
+            n = f"{job_name(c)}-v{len(fixes)}{'l' if set_name.startswith('long') else ''}"
+            deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
+            jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 1, "depends_on": deps,
+                         "commands": [["kaggle/train_chunk.py", "--evaluate", job_name(c), set_name, "--out", "OUT"]],
+                         "expect": [f"{job_name(c)}_{set_name}.json"]})
+    return jobs
 
 
 def gate_jobs(cs, kind: str = "mlp", keys=None, kit_slug: str = KIT) -> dict:
@@ -119,5 +140,11 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
 
 
 if __name__ == "__main__":
+    # python kaggle/train_jobs.py OUT.json [h3a_gate.json]: under the gate's fixes the retrained arms get their -x<n>
+    # jobs and the projected twins their validation re-evaluations (p3b.ladder; review M1)
+    from p3b.ladder import from_gate
+    lad = from_gate(sys.argv[2]) if len(sys.argv) > 2 else {}
+    spec = build_jobs(cells(lad))
+    spec["jobs"] += ladder_jobs(cells(lad), lad)
     with open(sys.argv[1], "w") as f:
-        json.dump(build_jobs(cells()), f, indent=1)
+        json.dump(spec, f, indent=1)

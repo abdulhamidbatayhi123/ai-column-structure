@@ -1,5 +1,5 @@
 """p3b/stats/analysis.py reads the records exactly as the pipeline writes them (R6 items 14, 19-21): contingency.json
-from p3b.records (steps as integers, with N_z and a note beside them), h6_regret.json from p3b.h6 (null regrets ->
+from p3b.records (steps as integers, with halvings and a note beside them), h6_regret.json from p3b.h6 (null regrets ->
 NOT TESTABLE), U's balance_drift_50 from the result rows; and its notes no longer call those writers missing."""
 import json
 
@@ -19,7 +19,7 @@ def test_no_stale_notes_about_missing_writers_or_the_h3a_gate():
 
 def test_contingency_as_written_by_records(tmp_path):
     p = tmp_path / "contingency.json"
-    records.write_contingency(p, [1, 2], N_z=1024, note="pilot timing")
+    records.write_contingency(p, [1, 2], halvings=1, note="pilot timing")
     d = _data({"contingency.json": json.loads(p.read_text())})
     assert d.steps == [1, 2] and d.missing == []
     records.write_contingency(p)

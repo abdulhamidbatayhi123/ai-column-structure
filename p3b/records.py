@@ -5,12 +5,12 @@ here, with its writer; scripts/records.py writes each from the command line. key
 
 h3a_gate.json (R6 item 6; read by kaggle/train_chunk.py --gate, cells.evaluate_cell / floor_cell and the analysis):
 
-    {"<key>": "pass" | "defect" | {"record": "pass" | "defect", "fixes": [<fix>, ...]}, ...}
+    {"<key>": "pass" | {"record": "pass" | "defect" | "pending", "fixes": [<fix>, ...]}, ...}
 
   fixes: the fixes of the H3a ladder (PREREG 6, H3a; H3A_LADDER) applied to every projected arm, in the ladder's
-  order. A record is FINAL, and the key's test sets open, when it is "pass" or "defect"; a dict record must list its
-  fixes as a prefix of the ladder, and a dict "defect" the whole ladder (R6: a defect is final once every fix has
-  been applied). Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or
+  order. A record is FINAL, and the key's test sets open, when it is a bare "pass" (no fix) or a dict "pass" or
+  "defect"; a dict record must list its fixes as a prefix of the ladder, and a "defect" the whole ladder (R6: a
+  defect is final once every fix has been applied; a bare "defect" lists no fixes and is refused, review M2). Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or
   out of order) keeps the test sets closed. write_h3a_gate (scripts/records.py h3a) writes the dict form.
 
 reference_gate.json (R6 item 5; scripts/check_reference_gate.py --record):
@@ -28,7 +28,8 @@ cost.json and cost_latency.json (R6 item 11; merge_cost): {"<key>": {"<arm>": fl
 
 contingency.json (R6 item 14; contingency_record): {"steps": [int, ...]}, the PREREG 2 data-cost contingency steps
   applied (1 N_z halved, 2 long tests cut to 40 cycles, 3 train pools cut to 192, 4 the replication's long test cut
-  to 24), a prefix of 1-4, default {"steps": []}; with step 1 also "N_z" (the fine grid used), and "note" if given.
+  to 24), a prefix of 1-4, default {"steps": []}; with step 1 also "halvings" (1 or 2: N_z halved once or twice, the
+  same for every system), and "note" if given. study_nz gives each system's fine grid.
 """
 from __future__ import annotations
 
@@ -54,13 +55,16 @@ def _load_json(p) -> dict:
 
 # ---- H3a ------------------------------------------------------------------------------------------------
 def h3a_final(gate: dict, key: str) -> dict:
-    """The key's final H3a record as {"record", "fixes"} (fixes None for a bare string, which lists none);
+    """The key's final H3a record as {"record", "fixes"} (a bare "pass": fixes []);
     PermissionError (the test sets stay closed) unless the record is final as the module docstring defines."""
     value = gate.get(key)
     if value is None:
         raise PermissionError(f"H3a: no H3a record for {key}: its test sets stay closed")
-    if value in ("pass", "defect"):
-        return {"record": value, "fixes": None}
+    if value == "pass":
+        return {"record": "pass", "fixes": []}
+    if value == "defect":
+        raise PermissionError(f"H3a: a bare 'defect' for {key} lists no fixes; a final defect is "
+                              f"{{'record': 'defect', 'fixes': {list(H3A_LADDER)}}} (the whole ladder)")
     if not isinstance(value, dict):
         raise PermissionError(f"H3a: the record of {key} is {value!r}, not final: its test sets stay closed")
     rec, fixes = value.get("record"), list(value.get("fixes", ()))
@@ -76,7 +80,7 @@ def h3a_final(gate: dict, key: str) -> dict:
 
 def write_h3a_gate(path, records: dict) -> dict:
     """Write h3a_gate.json from {key: record}; every record must be final (h3a_final), else nothing is written.
-    Dict records are written as {"record", "fixes"}; a bare "pass" or "defect" (from an older file) is kept as is."""
+    Dict records are written as {"record", "fixes"}; a bare "pass" is kept as is."""
     out = {}
     for k, v in records.items():
         rec = h3a_final(records, k)
@@ -89,26 +93,35 @@ def write_h3a_gate(path, records: dict) -> dict:
 CONTINGENCY_STEPS = (1, 2, 3, 4)          # PREREG 2, data-cost contingency, in order
 
 
-def contingency_record(steps=(), N_z: int | None = None, note: str = "") -> dict:
-    """contingency.json (module docstring). N_z: the fine grid after step 1 (halved once or twice; at least 256, a
-    power of two so that 128 cells divide it), given exactly when step 1 was applied."""
+DESIGN_NZ = {"A": 2048, "B": 1024}      # the design's fine grids (results/timing_reference.json data_cost_decision)
+
+
+def study_nz(contingency: dict | None, system: str) -> int:
+    """The study's fine grid of `system`: the design's, halved `halvings` times by contingency step 1."""
+    h = int((contingency or {}).get("halvings", 0)) if 1 in (contingency or {}).get("steps", []) else 0
+    return DESIGN_NZ[system] // 2 ** h
+
+
+def contingency_record(steps=(), halvings: int | None = None, note: str = "") -> dict:
+    """contingency.json (module docstring). halvings: how often step 1 halved N_z (1 or 2; B's 1024 stays >= 256,
+    an integer coarsening onto 128 cells), given exactly when step 1 was applied."""
     steps = [int(s) for s in steps]
     if steps != list(CONTINGENCY_STEPS[:len(steps)]):
         raise ValueError(f"contingency steps {steps} are not applied in order (a prefix of {list(CONTINGENCY_STEPS)})")
-    if (1 in steps) != (N_z is not None):
-        raise ValueError("N_z is given exactly when step 1 (N_z halved) was applied")
-    if N_z is not None and (N_z < 256 or N_z & (N_z - 1)):
-        raise ValueError(f"N_z = {N_z}: step 1 keeps N_z >= 256 with an integer coarsening onto 128 cells")
+    if (1 in steps) != (halvings is not None):
+        raise ValueError("halvings is given exactly when step 1 (N_z halved) was applied")
+    if halvings is not None and int(halvings) not in (1, 2):
+        raise ValueError(f"halvings = {halvings}: step 1 halves N_z once or twice (B stays >= 256 cells)")
     out = {"steps": steps}
-    if N_z is not None:
-        out["N_z"] = int(N_z)
+    if halvings is not None:
+        out["halvings"] = int(halvings)
     if note:
         out["note"] = str(note)
     return out
 
 
-def write_contingency(path, steps=(), N_z: int | None = None, note: str = "") -> dict:
-    rec = contingency_record(steps, N_z, note)
+def write_contingency(path, steps=(), halvings: int | None = None, note: str = "") -> dict:
+    rec = contingency_record(steps, halvings, note)
     _atomic_json(path, rec)
     return rec
 
@@ -155,3 +168,85 @@ def write_cost(path, paths, latency_path=None) -> tuple:
     _atomic_json(path, thr)
     _atomic_json(latency_path or os.path.join(os.path.dirname(os.path.abspath(path)), "cost_latency.json"), lat)
     return thr, lat
+
+
+# ---- H3a derived from the flags (review M1 (c)) -----------------------------------------------------------------
+H3A_SETS = ("validation", "long_validation")
+
+
+def expected_projected_arms(key: str) -> tuple:
+    """The projected arms with cells for `key` (p3b.train.cells.cells: S, S-M, S-Pi, S-L and the evaluate-also twins
+    U+proj, U+F+proj), in p3b.ladder.PROJECTED_ARMS order."""
+    from p3b.ladder import PROJECTED_ARMS
+    from p3b.pilot.rules import pilot_key
+    from p3b.train.cells import cells
+    have = set()
+    for c in cells():
+        if pilot_key(c.system, c.material) == key:
+            have.add(c.arm)
+            have.update(c.evaluate_also)
+    return tuple(a for a in PROJECTED_ARMS if a in have)
+
+
+def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes) -> dict:
+    """H3a for `key` from every per-cell results file under results_dir (any depth; decoder floors excluded): the
+    validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]); a row
+    is a defect when flags.any_defect / n_intervals (defect intervals per snapshot interval; PREREG 10, an interval
+    counts once if any defect flag is set) exceeds `defect_bound` (the key's pilot threshold). Returns
+    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "max_rate", "worst", "n_rows"}}:
+    "pending" lists `fixes` plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder.
+    ValueError when a projected arm has no row under these fixes (H3a cannot be derived without it)."""
+    import glob
+    from p3b.ladder import check
+    from p3b.pilot.rules import pilot_key
+    fixes = check(fixes)
+    want = expected_projected_arms(key)
+    rows, seen = [], set()
+    for p in glob.glob(os.path.join(results_dir, "**", "*.json"), recursive=True):
+        try:
+            doc = _load_json(p)
+        except (OSError, ValueError):
+            continue
+        meta = doc.get("meta") if isinstance(doc, dict) else None
+        if not isinstance(meta, dict) or "rows" not in doc or meta.get("kind") == "decoder_floor":
+            continue
+        if meta.get("system") is None or pilot_key(meta["system"], meta.get("material")) != key:
+            continue
+        for r in doc["rows"]:
+            if r.get("arm") in want and r.get("set") in H3A_SETS \
+                    and list((r.get("ladder") or {}).get("fixes", [])) == fixes:
+                if r.get("n_intervals") is None:
+                    raise ValueError(f"{p}: a {r['arm']} row without n_intervals")
+                rows.append(r)
+                seen.add(r["arm"])
+    missing = [a for a in want if a not in seen]
+    if missing:
+        raise ValueError(f"H3a for {key} under fixes {fixes}: no validation rows of {', '.join(missing)}")
+    worst, max_rate = None, 0.0
+    for r in rows:
+        rate = int((r.get("flags") or {}).get("any_defect", 0)) / max(int(r["n_intervals"]), 1)
+        if rate > max_rate:
+            max_rate = rate
+            worst = {"arm": r["arm"], "set": r["set"], "seed": int(r["seed"]), "trajectory": int(r["trajectory"]),
+                     "rate": rate}
+    evidence = {"defect_bound": float(defect_bound), "max_rate": float(max_rate), "worst": worst, "n_rows": len(rows)}
+    if max_rate <= defect_bound:
+        return {"record": "pass", "fixes": fixes, "evidence": evidence}
+    if len(fixes) == len(H3A_LADDER):
+        return {"record": "defect", "fixes": fixes, "evidence": evidence}
+    return {"record": "pending", "fixes": fixes + [H3A_LADDER[len(fixes)]], "evidence": evidence}
+
+
+def write_derived_h3a(path, key: str, derived: dict) -> dict:
+    """Merge one key's derived record (derive_h3a; "pending" allowed: its fixes are those to train under next) into
+    h3a_gate.json, the other keys kept."""
+    from p3b.ladder import check
+    if derived.get("record") not in ("pass", "defect", "pending"):
+        raise ValueError(f"not a derived H3a record: {derived!r}")
+    check(derived["fixes"])
+    if derived["record"] != "pending":
+        h3a_final({key: derived}, key)
+    old = _load_json(path) if os.path.exists(path) else {}
+    old[key] = derived
+    _atomic_json(path, old)
+    return old

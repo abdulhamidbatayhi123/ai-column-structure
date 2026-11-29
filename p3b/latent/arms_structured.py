@@ -90,6 +90,21 @@ class SDynamics(nn.Module):
         info["values"] = t                    # reused as the stage values of the projected step
         return out, info
 
+    def field_dg(self, z0, z1, feat, raw, v0):
+        """The discrete-gradient field V(z0, z1) (p3b.latent.discrete_gradient; H3a fix 2): the field of forward()
+        with Gonzalez's discrete gradients of E^, N^, S^ in place of the gradients, the networks and the ports at
+        the midpoint. v0: lf's values at z0. Returns (V, info) with info["values_mid"] lf's values at the midpoint."""
+        t = _discrete_terms(self.lf, z0, z1, raw, v0)
+        zm = 0.5 * (z0 + z1)
+        B, targets = _physical_b(t, self.lf.system)
+        G = self.G(torch.cat([zm, feat], dim=-1)) / self.time_scale
+        A = (self.A_net(zm).reshape(-1, self.d, self.d) / (self.time_scale * self.grad_scale) ** 0.5
+             if self.metriplectic else None)
+        out, info = structure_terms(B, t["dS"], G, A, targets, t["Phi_S"], self.kappa, self.rank_tol,
+                                    self.metriplectic, self.port_projection)
+        info["values_mid"] = t
+        return out, info
+
 
 class SLDynamics(nn.Module):
     """Arm S-L: as S, but the metriplectic term uses learned potentials E_theta, S_theta
@@ -132,6 +147,42 @@ class SLDynamics(nn.Module):
         info["metriplectic"] = M
         info["values"] = t
         return M + Pi, info
+
+    def field_dg(self, z0, z1, feat, raw, v0):
+        """S-L's discrete-gradient field (as SDynamics.field_dg): the learned potentials E_theta, S_theta and the
+        physical E^, N^, S^ all by Gonzalez's discrete gradients, the networks and the ports at the midpoint."""
+        from p3b.latent.discrete_gradient import gonzalez
+        zm = 0.5 * (z0 + z1)
+        dz = z1 - z0
+        dE_m, dS_m = self.potential_grads(zm)
+        dE_th = gonzalez(dE_m, (self.E_net(z1) - self.E_net(z0))[:, 0], dz)
+        dS_th = gonzalez(dS_m, (self.S_net(z1) - self.S_net(z0))[:, 0], dz)
+        t = _discrete_terms(self.lf, z0, z1, raw, v0)
+        A_sys = self.lf.system == "A"
+        BL = torch.stack([dE_th, t["dN"]], -1) if A_sys else dE_th.unsqueeze(-1)
+        A = self.A_net(zm).reshape(-1, self.d, self.d) / self.time_scale ** 0.5
+        M, info_m = structure_terms(BL, dS_th, torch.zeros_like(zm), A, None, None, kappa=1.0,
+                                    rank_tol=self.rank_tol, port_projection=False)
+        G = self.G(torch.cat([zm, feat], dim=-1)) / self.time_scale
+        B, targets = _physical_b(t, self.lf.system)
+        Pi, info = structure_terms(B, t["dS"], G, None, targets, t["Phi_S"], self.kappa, self.rank_tol,
+                                   metriplectic=False)
+        info["bracket_rank_deficient"] = info_m["rank_deficient"]
+        info["values_mid"] = t
+        return M + Pi, info
+
+
+def _discrete_terms(lf, z0, z1, raw, v0) -> dict:
+    """lf's values at the midpoint, with dE, dN (A), dS replaced by Gonzalez's discrete gradients over (z0, z1)."""
+    from p3b.latent.discrete_gradient import gonzalez
+    zm = 0.5 * (z0 + z1)
+    tm = lf.evaluate(zm, raw, grads=True)
+    v1 = lf.evaluate(z1, raw, grads=False)
+    t = dict(tm)
+    for n in ("E", "N", "S"):
+        if "d" + n in tm:
+            t["d" + n] = gonzalez(tm["d" + n], v1[n] - v0[n], z1 - z0)
+    return t
 
 
 def _physical_b(t, system):
