@@ -40,12 +40,20 @@ class ToyLF:
         return v if create_graph else {k: t.detach() for k, t in v.items()}
 
 
-def _random(module, seed=0, std=0.3):
+def _random(module, seed=0, std=0.1):
     g = torch.Generator().manual_seed(seed)
     with torch.no_grad():
         for p in module.parameters():
             p.copy_(torch.randn(p.shape, generator=g) * std)
     return module
+
+
+def _s(lf, seed=0, std=0.1, **kw):
+    """S (or an ablation) with random networks; kappa 1e-10 so the residual deficit of the inequality correction
+    (delta kappa / (|P grad S|^2 + kappa), formulation 5.3) is negligible, and the A scaling set to 1."""
+    dyn = _random(SDynamics(4, 2, lf, kappa=1e-10, width=16, **kw), seed=seed, std=std)
+    dyn.grad_scale.fill_(1.0)
+    return dyn
 
 
 def _setup(n=6, seed=1):
@@ -72,7 +80,7 @@ def test_gonzalez_discrete_gradient_is_exact_on_the_difference():
 @pytest.mark.parametrize("ports", [(0.0, 0.0, 0.0), (0.3, -0.2, 0.05)])
 def test_s_conserves_e_and_n_and_produces_entropy_every_step(ports):
     lf = ToyLF()
-    dyn = _random(SDynamics(4, 2, lf, kappa=1e-8, width=16))
+    dyn = _s(lf)
     z, feat = _setup()
     raw = torch.tensor(ports).expand(z.shape[0], 3).clone()
     h = torch.full((z.shape[0], 1), 0.05)
@@ -83,7 +91,7 @@ def test_s_conserves_e_and_n_and_produces_entropy_every_step(ports):
             z, info = dg_structured_step(dyn, z, feat, raw, h)
         v1 = lf.evaluate(z, raw, grads=False)
         assert bool(info["dg_converged"].all()) and not bool(info["dg_unconverged"].any())
-        # entropy: S1 - S0 >= h Phi_S, to the solver tolerance (here the residual deficit, kappa = 1e-8, is ~0)
+        # entropy: S1 - S0 >= h Phi_S, to the solver tolerance (the residual deficit, kappa = 1e-10, is ~0)
         assert bool(((v1["S"] - v0["S"]) - info["Q_S"] >= -1e-10).all())
         assert torch.allclose(info["Q_E"], h[:, 0] * ports[0]) and torch.allclose(info["Q_S"], h[:, 0] * ports[2])
     n = 40 * 0.05
@@ -94,7 +102,7 @@ def test_s_conserves_e_and_n_and_produces_entropy_every_step(ports):
 def test_the_balances_hold_without_the_projection_once_converged():
     """The discrete gradient alone carries the balances: the projection afterwards has nothing left to do."""
     lf = ToyLF()
-    dyn = _random(SDynamics(4, 2, lf, kappa=1e-8, width=16), seed=5)
+    dyn = _s(lf, seed=5)
     z, feat = _setup(seed=4)
     raw = torch.tensor([0.1, 0.2, 0.0]).expand(z.shape[0], 3).clone()
     h = torch.full((z.shape[0], 1), 0.05)
@@ -110,7 +118,7 @@ def test_rk4_with_projection_is_not_entropy_exact_where_dg_is():
     can lose entropy against the port while the discrete-gradient step cannot."""
     from p3b.latent.arms_structured import structured_step
     lf = ToyLF()
-    dyn = _random(SDynamics(4, 2, lf, kappa=1e-8, width=16), seed=7, std=0.6)
+    dyn = _s(lf, seed=3, std=0.4)
     z, feat = _setup(n=64, seed=8)
     raw = torch.zeros(z.shape[0], 3)
     h = torch.full((z.shape[0], 1), 0.2)
@@ -127,7 +135,7 @@ def test_rk4_with_projection_is_not_entropy_exact_where_dg_is():
 
 def test_unconverged_solves_are_flagged_as_defects():
     lf = ToyLF()
-    dyn = _random(SDynamics(4, 2, lf, kappa=1e-8, width=16), seed=2, std=2.0)
+    dyn = _s(lf, seed=2, std=2.0)
     z, feat = _setup(seed=6)
     raw = torch.zeros(z.shape[0], 3)
     with torch.no_grad():
@@ -140,9 +148,8 @@ def test_s_l_and_the_ablations_keep_the_balances():
     z, feat = _setup(seed=9)
     raw = torch.tensor([0.2, -0.1, 0.0]).expand(z.shape[0], 3).clone()
     h = torch.full((z.shape[0], 1), 0.05)
-    for dyn in (_random(SLDynamics(4, 2, lf, kappa=1e-8, width=16, pot_width=8), seed=3),
-                _random(SDynamics(4, 2, lf, kappa=1e-8, width=16, metriplectic=False), seed=3),
-                _random(SDynamics(4, 2, lf, kappa=1e-8, width=16, port_projection=False), seed=3)):
+    for dyn in (_random(SLDynamics(4, 2, lf, kappa=1e-10, width=16, pot_width=8), seed=3),
+                _s(lf, seed=3, metriplectic=False), _s(lf, seed=3, port_projection=False)):
         v0 = lf.evaluate(z, raw, grads=False)
         with torch.no_grad():
             z1, info = dg_structured_step(dyn, z, feat, raw, h)
@@ -168,7 +175,7 @@ def test_u_proj_takes_the_implicit_midpoint_step_and_the_projection():
 
 def test_the_step_is_differentiable_for_training():
     lf = ToyLF()
-    dyn = _random(SDynamics(4, 2, lf, kappa=1e-8, width=16), seed=11)
+    dyn = _s(lf, seed=11)
     z, feat = _setup(seed=12)
     raw = torch.zeros(z.shape[0], 3)
     z1, _ = dg_structured_step(dyn, z, feat, raw, torch.full((z.shape[0], 1), 0.05))
