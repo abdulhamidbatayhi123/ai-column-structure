@@ -177,7 +177,7 @@ def test_regret_file_shape_read_by_the_analysis(tmp_path):
     assert out["meta"]["note"] == "synthetic" and out["meta"]["grid_shape"] == [6, 6, 5]
     assert out["meta"]["n_sobol"] == 20 and out["meta"]["arms"] == list(h6.H6_ARMS)
     assert out["meta"]["choices"]                                                   # the open choices, listed
-    from p3b.stats.analysis import _h6, AMBIGUITIES  # noqa: F401 (the reader exists)
+    from p3b.stats.analysis import _h6                # the reader (its AMBIGUITIES became R6_ITEMS at R6)
 
     class _D:
         files = {"h6_regret.json": out}

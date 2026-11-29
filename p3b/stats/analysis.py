@@ -11,8 +11,10 @@ Inputs under `results_dir` (any depth for the per-cell files, top level for the 
 - per-cell results files {"meta", "rows"} as p3b.train.cells writes them: train_cell's <job>.json (the
   validation rows), evaluate_cell's and the solver cells' <job>_<set>.json. Cells are identified by meta
   (system, material, size) and by each row's arm, set, seed and trajectory, never by file name. Optional row
-  fields: "balance_drift_50" on U's long-test rows (H3b, item 7); "RH_ads" and "RH_step" (the step RH at the
-  trajectory's T_ads) on the replication's long-test rows (item 13);
+  fields: "balance_drift_50" on U's long-test rows (H3b, items 7 and 21: the sum of absolute per-step residuals
+  over cycle 50; the signed sum balance_drift_50_signed is not read); "RH_ads" and "RH_step" (the step RH at the
+  trajectory's T_ads, p3b.materials.step_rh) on the replication's long-test rows (items 13 and 21). Written by
+  p3b.eval.evaluate;
 - required: decoder_choice.json (scripts/decoder_choice.py); h3a_gate.json ({key: "pass" | "defect" |
   {"record": "pass" | "defect", "fixes": [...]}}, item 6); reference_gate.json ({key: "pass" |
   {"result": "fail", "criterion": str}}, item 5);
@@ -22,8 +24,10 @@ Inputs under `results_dir` (any depth for the per-cell files, top level for the 
   h6_regret.json ({"regret": {arm: {seed: [regret per scenario]}}}, item 12); contingency.json
   ({"steps": [the Section 2 contingency steps applied]}, item 14); cost.json ({key: {arm: batched
   throughput}}, item 11; without it the statement is "unresolved against the coarse solver").
-No writer exists yet for reference_gate.json, cost.json, h6_regret.json, contingency.json and
-decoder_gate_ood.json, nor for the row fields above: their formats are defined here.
+Writers: h3a_gate.json, contingency.json, decoder_gate_ood.json and cost.json (with cost_latency.json, not read)
+by p3b.records and scripts/records.py; reference_gate.json by scripts/check_reference_gate.py --record (every
+criterion of 5.3, item 20); h6_regret.json by p3b.h6.write_regret (kaggle/h6_chunk.py --collect; null regrets are
+NOT TESTABLE, item 9).
 
 R6_ITEMS maps each choice the first version of this module had to make to the R6 item that fixes it; OPEN lists
 what R6 still leaves to this code. Both are copied into every result.
@@ -95,9 +99,7 @@ FORMER = [  # (R6 item, the choice the first version made, PREREG line numbers o
 R6_ITEMS = [{"item": i, "choice": t} for i, t in FORMER]
 
 OPEN = [
-    "Item 13: the stratum threshold 1.2 x the step RH at T_ads needs the step RH, which no row carries and which "
-    "this module cannot compute without reading the isotherm fit outside the results directory: each row must "
-    "carry RH_step (the step RH at its T_ads). Below = RH_ads < 1.2 RH_step, above = RH_ads >= 1.2 RH_step; "
+    "Item 13: below = RH_ads < 1.2 RH_step, above = RH_ads >= 1.2 RH_step (RH_step from the rows, item 21); "
     "each stratum reports exp(HL) with its 90 % pigeonhole interval, descriptively.",
     "Item 11: 'S not shown superior to that X' is read as S not superior to X in either metric (the stricter "
     "condition on the printed claim).",
@@ -112,8 +114,6 @@ OPEN = [
     "one passes (5.1 'all seeds'); H5's word is still printed, with interpretable false and the note.",
     "Item 14: without contingency.json the file is listed as missing and the steps are inferred from the stored "
     "data (60 cycles: none; 40: step 2; a 24-trajectory replication long test: step 4).",
-    "Item 6: p3b/train/cells.evaluate_cell still opens a test set only when h3a_gate.json says 'pass' "
-    "(code owned elsewhere); R6 needs it to open after a final 'defect' record too.",
 ]
 
 
