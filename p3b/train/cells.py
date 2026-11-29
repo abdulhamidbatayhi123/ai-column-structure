@@ -6,7 +6,8 @@ A cell is (arm, system, material, training size, seed). U+proj and U+F+proj have
 own: they reuse U's and U+F's trained weights and are evaluated with them (`evaluate_also`). All
 learned latent arms of one (system, material, size, seed) share one frozen autoencoder, trained by
 its own job. Training saves the weights and evaluates only the validation sets; test sets open per
-system and material after H3a passed (evaluate_cell).
+system and material after H3a's final record, "pass" or "defect" with every fix applied (evaluate_cell; R6 item 6;
+the record format is p3b.records').
 """
 from __future__ import annotations
 
@@ -169,6 +170,18 @@ DESIGN_NAME = {("A", "MOF-303"): "A_primary", ("A", "Al-fumarate"): "A_replicati
 LEARNED_WITH_AE = ("U", "U+F", "U-long", "P", "S", "S-L", "S-M", "S-Pi")
 VALIDATION_SETS = ("validation", "long_validation")
 GATED_SETS = ("test", "long_test", "ood")
+
+
+def _h3a_open(gate: dict, key: str, set_name: str):
+    """The final H3a record a test set opens under (p3b.records.h3a_final: "pass", or "defect" with every fix of the
+    ladder applied; PREREG 6, R6 item 6); PermissionError otherwise. None for the validation sets (never gated)."""
+    if set_name not in GATED_SETS:
+        return None
+    from p3b.records import h3a_final
+    try:
+        return h3a_final(gate, key)
+    except PermissionError as exc:
+        raise PermissionError(f"{exc} (the {set_name} set)") from None
 
 
 def _physics(system, material, ds):
@@ -515,8 +528,9 @@ def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
 def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: dict, gate: dict,
                   quick: dict | None = None, weights_from: str | None = None):
     """Evaluate a trained cell (its saved weights) on one named set. Test sets (test, long test,
-    OOD) open only after H3a passed for the cell's system and material (`gate`, from the H3a
-    check on the validation sets); otherwise PermissionError. Writes out_dir/<job name>_<set>.json.
+    OOD) open only after H3a's final record for the cell's system and material (`gate`, h3a_gate.json:
+    "pass", or "defect" once every fix of the ladder was applied; p3b.records.h3a_final, R6 item 6);
+    otherwise PermissionError. The record is stored in the meta ("h3a"). Writes out_dir/<job name>_<set>.json.
     The weights are found under `weights_from` (an evaluation kernel's inputs, where its training
     kernel's output is mounted; out_dir when not given): exactly one copy, with the SHA-256 its
     training results file recorded (T8 RS-3)."""
@@ -527,10 +541,10 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
     from p3b.pilot.rules import pilot_key
     q = quick or {}
     key = pilot_key(cell.system, cell.material)
-    if set_name in GATED_SETS and gate.get(key) != "pass":
-        raise PermissionError(f"H3a has not passed for {key}: the {set_name} set stays closed")
+    h3a = _h3a_open(gate, key, set_name)
     if cell.arm in SOLVER_ARMS:
-        return _solver_cell(cell, data_dir, out_dir, pilot, q, (set_name,), train=False, weights_from=weights_from)
+        return _solver_cell(cell, data_dir, out_dir, pilot, q, (set_name,), train=False, weights_from=weights_from,
+                            h3a=h3a)
     wpath = _find_weights(cell, weights_from or out_dir)
     train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
     ds = load_set(train_files)
@@ -538,7 +552,7 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
     arm.dyn.load_state_dict(torch.load(wpath))
     rows = _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, (set_name,))
     meta.update({"arm": cell.arm, "system": cell.system, "material": cell.material, "size": cell.size,
-                 "seed": cell.seed, "set": set_name, "pilot": pilot,
+                 "seed": cell.seed, "set": set_name, "pilot": pilot, "h3a": h3a,
                  "weights": {"file": _weights_file(cell), "sha256": _sha(wpath)}})
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{job_name(cell)}_{set_name}.json")
@@ -552,7 +566,7 @@ def floor_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: di
     system, material, size and seed) on one test set: the round-trip floor and the projected floor, with the
     LatentFunctionals the projected arms build, the pilot's h_steps, floors and tau_S. The autoencoder comes
     from its own job (kernel inputs, `ae_input_root`) and is never trained here, quick runs included. Test
-    sets open only after H3a passed, as in evaluate_cell. Writes out_dir/<autoencoder job>_floor_<set>.json."""
+    sets open only after H3a's final record, as in evaluate_cell. Writes out_dir/<autoencoder job>_floor_<set>.json."""
     from pathlib import Path
 
     from p3b.eval.floor import decoder_floor, write_floor
@@ -561,8 +575,7 @@ def floor_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: di
     from p3b.pilot.rules import pilot_key
     q = dict(quick or {}, require_ae=True)
     key = pilot_key(cell.system, cell.material)
-    if set_name in GATED_SETS and gate.get(key) != "pass":
-        raise PermissionError(f"H3a has not passed for {key}: the {set_name} set stays closed")
+    h3a = _h3a_open(gate, key, set_name)
     files = _set_files(data_dir, set_name)
     if not files:
         raise FileNotFoundError(f"no {set_name} trajectories under {data_dir}")
@@ -585,7 +598,7 @@ def floor_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: di
             r.update(set=set_name, design_index=int(load_meta(files[r["trajectory"]])["point"]["index"]))
     meta = {"autoencoder": ae_meta, "autoencoder_job": ae_job_name(cell), "system": cell.system,
             "material": cell.material, "size": cell.size, "seed": cell.seed, "set": set_name, "pilot": pilot,
-            "n_cycles": n_cycles}
+            "n_cycles": n_cycles, "h3a": h3a}
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{ae_job_name(cell)}_floor_{set_name}.json")
     write_floor(path, both, meta)
@@ -593,7 +606,7 @@ def floor_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: di
 
 
 def _solver_cell(cell, data_dir, out_dir, pilot, q, sets, train: bool, deadline: float | None = None,
-                 resume_from: str | None = None, weights_from: str | None = None):
+                 resume_from: str | None = None, weights_from: str | None = None, h3a: dict | None = None):
     """C (16-128 cells) and MUSCL-C (32, 64): deterministic runs on each set's trajectories. C+L:
     trained once (multipliers saved first), then rolled out like C. A run that fails in cycle k keeps
     its cycles before k and is capped from cycle k on (PREREG 5; nothing is kept when k = 1), never
@@ -682,6 +695,8 @@ def _solver_cell(cell, data_dir, out_dir, pilot, q, sets, train: bool, deadline:
             rows.append(r)
     meta = {"arm": cell.arm, "system": cell.system, "material": cell.material, "size": cell.size,
             "seed": cell.seed, "pilot": pilot, "sets": list(sets), **meta_extra}
+    if not train:
+        meta["h3a"] = h3a                                     # the H3a record a test set was opened under
     suffix = "" if train else "_" + "_".join(sets)
     path = os.path.join(out_dir, job_name(cell) + suffix + ".json")
     write_results(path, rows, meta)
