@@ -570,7 +570,7 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
     arm's W comes from its own outlet, scored as in the evaluation (trapezoid rule, left rectangle for the last
     interval); the reference's from its exact ports. Productivity is W_CSS/(t_A + t_D) with t_A + t_D = α t_st
     (1 + β). The argmax is the first of the largest finite values in grid order; failed designs are skipped, and an
-    arm with no usable design has no optimum and a missing regret (item 9). The 20 Sobol points per scenario are
+    arm with no usable design has regret 1 (item 25). The 20 Sobol points per scenario are
     the first 20 of a scrambled Sobol sequence with seed 310200 + the scenario index. C is run at 32 cells (one
     run, being deterministic) and C+L by its own implicit integrator at the pilot's K. The benchmark simulates
     identical designs once; a failed reference run has no productivity.
@@ -579,8 +579,34 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
     criterion of 5.3, including the Paper 1 limit and grid convergence; the batched throughput is measured by a
     job of its own, alone on an idle 4-thread session (Section 5), never packed with others.
 21. **H3b's balance drift** is the sum over the steps of cycle 50 of the absolute per-step residual of Section 5
-    (the signed sum is stored beside it and not used); RH_step, which bounds the RH_ads strata of item 13, is the
+    (the signed sum, in which errors of opposite sign cancel, is stored beside it and not used); RH_step, which bounds the RH_ads strata of item 13, is the
     step position of the material's fitted isotherm at the trajectory's T_ads (`p3b.materials.step_rh`).
+22. **After the independent read of R6 (2026-11-29).** The H3a ladder is code, not a label: halving h doubles the
+    RK4 steps per snapshot interval, the discrete-gradient integrator replaces RK4 for the projected arms, κ × 10
+    multiplies the projection's κ; the fixes apply cumulatively in ladder order to every projected arm, every result
+    row records the ladder applied, and a cell refuses a test set whose H3a record names other fixes than the ones
+    it was trained and evaluated with. The H3a record is derived by code from the projected arms' validation and
+    long-validation defect flags; a record contradicting them is refused. Only "pass" stands alone; a final
+    "defect" lists the whole ladder.
+23. **H3b** counts a U trajectory whose rollout failed before or in cycle 50 with drift +∞ (the largest rank),
+    as its error is capped at 0.5 (Section 5), so a failure never removes the test. Its SUPPORTED and SMALL also
+    need the interval's lower bound above 0, as condition (b) for H1. The threshold 0.3 is the conventional lower
+    bound of a moderate correlation (Cohen 1988).
+24. **Coarse-solver superiority** carries the registered margin as non-inferiority does: S is superior to X when
+    log(S/X) < −log 1.10. The two claims of the statement are then exclusive by construction.
+25. **H6:** an arm with no finite design in a scenario (its search failed everywhere) has regret 1, the largest
+    possible, as a failed rollout's error is capped; only a failed reference run at an optimum leaves a regret
+    missing (item 9).
+26. **The reference gate** fails only on the criteria of 5.3; the share of cells below the entropy floor is
+    reported, never a failure.
+27. **Demotion** (Section 8, qualifier 2) is per hypothesis: a carrying hypothesis that is SUPPORTED and not
+    INCONSISTENT keeps "pays"; one INCONSISTENT on the replication or on B is printed as "helps in one setting",
+    with where it holds.
+28. **Smaller rules.** The competence gate needs every expected seed and validation trajectory, else it is not
+    computable (listed as missing); a replication long test with 24 trajectories is NOT TESTABLE unless
+    contingency step 4 is recorded; a missing cost record is listed as missing; TOST with zero spread decides by
+    the sign of the mean against the margin and with fewer than 2 trajectories is NOT TESTABLE; the H6 reference
+    and grid convergence use the N_z of contingency.json.
 
 ## 7. Replication and generality words
 
@@ -876,10 +902,14 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts
   pair, the bootstrap seed, the competence gate's set, H3b's words for a correlation, the coarse-solver test, missing
   results, and others) and one contradiction with the code: the test sets opened only after H3a passed, yet rows
-  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification, items 1 to 21) and in
+  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification, items 1 to 28) and in
   `p3b/stats/analysis.py`, `p3b/records.py` and `p3b/h6.py` (H6 had no driver); the two claims of the coarse-solver statement are made mutually exclusive; test sets
   open after H3a's final record, pass or defect. Decided on synthetic results only, before any arm's error was
   seen; the pilot is unaffected.
+  An independent adversarial read of R6 (2026-11-29) found the H3a ladder implemented only as a label, H3b lost
+  whenever U failed, H3b's words missing condition (b), the coarse-solver superiority test without its registered
+  margin, H6 untestable when an arm failed everywhere, an unregistered reference-gate criterion, and demotion
+  applied to the whole headline; items 22 to 28 fix them.
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language

@@ -244,9 +244,10 @@ way: no writer for the reference-gate record, the batched throughput, H6's regre
 row, or the full decoder check on the OOD set; `words.consistency_h4` called a NOT TESTABLE verdict INCONSISTENT; and
 `tests.tost` rejected at p < α while Holm rejects at p ≤ α.
 
-**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 21; items 19 to 21 after the H6 driver and the record writers were built).** Each open choice is fixed there; the
+**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 28; items 19 to 21 after the H6 driver and the record writers were built, items 22 to 28 after an independent adversarial read of R6: 7 major and 11 minor findings, all confirmed and fixed).** Each open choice is fixed there; the
 choices follow the reading the PREREG text supports best and, where two readings were possible, the more conservative
-one (an untestable hypothesis keeps p = 1 and k; the coarse-solver claims are exclusive, the "unnecessary" claim
+one (one first choice was not, superiority without the margin; the independent read caught it and item 24 restores the
+margin) (an untestable hypothesis keeps p = 1 and k; the coarse-solver claims are exclusive, the "unnecessary" claim
 needing S not shown superior). New thresholds were set only where the PREREG named words without a rule: H3b's
 words for ρ (0.3, the conventional lower bound of a moderate rank correlation, in the role 0.8 plays for a ratio).
 Decided on synthetic results only, before any arm was evaluated; the pilot and its stage values are unaffected.
