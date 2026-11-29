@@ -511,6 +511,60 @@ proof lies on the claim that is printed, never on its competitor (cs-org1 review
   production of 0.127; MOF-303 and B are at the floor under both;
 - the 3A potential, when available.
 
+**Analysis specification (pre-freeze revision R6).** The whole analysis is the committed code
+`p3b/stats/analysis.py` (`scripts/analyse.py <results dir> <out.json>`), which reads nothing but the result files and
+prints every word below. Where Sections 5 to 8 left a choice open, it is fixed here:
+1. **Holm.** Condition (a) "at α_h" means rejection by Holm step-down. The primary family is H1, H2 and H4; H4's
+   p-value is its TOST p (the larger of the two one-sided p). If H4 is demoted, the family is H1 and H2 (k = 2;
+   the power computation of Section 9 used α/3, which is conservative for k = 2). Every rejection is p ≤ level.
+   A hypothesis that cannot be tested (Item 9) enters the family with p = 1 and k unchanged.
+2. **Pairing seeds.** A log ratio is formed per seed index: the arms of one seed share that seed's autoencoder.
+   Two learned arms with different seed counts are compared on their common seeds. A deterministic solver arm
+   (C, MUSCL-C) is the same for every seed and is paired with each seed of the other arm.
+3. **Bootstrap.** Every interval uses 10,000 pigeonhole draws with random seed 0 (numpy default_rng).
+4. **Competence gate (5.2).** On the validation set (the in-distribution set read before any test set opens), at
+   full data: the mean over trajectories and seeds of mean e_1..6, for U and for S, per system and material.
+5. **Gate failures (row 1).** The reference gate prints "the reference gate failed: <criterion>"; the decoder gate
+   prints its words of Section 4 ("not testable"); the competence gate its three outcomes of 5.2. No comparison is
+   computed for a system whose gate failed, and its words count as NOT INFORMATIVE in Section 7.
+6. **H3a and the test sets.** H3a's record is "pass", or "defect" once every fix of the ladder has been applied
+   and a defect remains (the record lists the fixes applied). The test sets open after either final record, never
+   while a fix is pending, so that rows 8b and 10b can be evaluated. Defects first seen on a test set are counted
+   and reported and do not change H3a.
+7. **H3b.** Balance drift is U's water-balance residual summed over the steps of cycle 50 and normalised by that
+   cycle's feed water (Section 5, Violations), seed-averaged per trajectory; its association with ε_W,50 is
+   Spearman's ρ with a one-sided permutation p (ρ > 0; 10,000 permutations, seed 0) and a 90 % bootstrap interval
+   over trajectories. Words: SUPPORTED if p ≤ 0.05 and ρ ≥ 0.3; SMALL if p ≤ 0.05 and ρ < 0.3; REFUTED if the
+   interval lies entirely below 0.3; INCONCLUSIVE otherwise.
+8. **H5's decoder check** applies every criterion of 5.1 to the OOD set with the study autoencoders.
+9. **Missing results.** A cell, trajectory or input file that was never produced makes every test needing it NOT
+   TESTABLE (listed by name); a failed rollout is analysed as stored, capped at 0.5 (Section 5). A zero error,
+   which would make a log ratio undefined, also makes the test NOT TESTABLE.
+10. **Attribution** uses the statistic of the hypothesis that carries the row (rows 2 to 7: H1's ε_W,50 and/or
+    H2's e; rows 9 and 12: H4's e), each label marked with the hypotheses it holds for. "EQUIVALENT by the H4
+    TOST" means the TOST with H4's margin m at α 0.05 on that statistic; with H4 demoted no margin exists and
+    "the physical information, not the constraint" is not printed.
+11. **Arm C, C+L and cost.** Each test is the one-sided signed-rank test of 6 (a) on the seed-averaged log ratios
+    at α 0.05, on the long test at full data, for ε_W,50 (B: ε_Q,50) and e_50: superiority is log(S/X) < 0;
+    non-inferiority of X is log(X/S) < log 1.10. Holm runs over the C grids and C+L, separately per metric and per
+    direction. Throughput is the batched throughput of Section 5, measured once per arm in the final kernel and
+    compared as measured. "A coarse consistent solver makes the learned model unnecessary" needs some X
+    non-inferior to S in both metrics, at no lower throughput, and S not shown superior to that X; without a
+    throughput the statement is "unresolved against the coarse solver".
+12. **H6** floors regret per seed: the unit is a scenario, its value the seed-average of
+    log((r_S + 0.01)/(r_U + 0.01)).
+13. **R-H1 and R-H2 by RH_ads** (Section 2) are reported on the per-trajectory values with the trajectory's RH_ads
+    stored in each result row.
+14. **Contingencies.** The contingency steps applied (Section 2) are recorded in `contingency.json` beside the
+    results; the analysis checks the stored cycles against it.
+15. **Replication and system B.** One margin m (A-primary's) serves R-H4 and B-H4. Their tests run at α 0.05
+    without Holm. The decision list is registered for A-primary; the replication's and B's rows are reported
+    descriptively, without qualifiers.
+16. **Qualifiers of rows 9 and 12**, which H4 carries, are H4's consistency words.
+17. **Secondary contrasts** print the ratio exp(HL) with its 90 % pigeonhole interval, on H1's, H2's and H4's
+    statistics wherever both arms have cells.
+18. A verdict that is NOT TESTABLE counts as INCONCLUSIVE in the consistency tables of Section 7.
+
 ## 7. Replication and generality words
 
 For each hypothesis, the primary verdict p (A, MOF-303) is compared with the verdict o on
@@ -791,6 +845,15 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   and U-long uses A-primary's chosen h (it was measured at h = 1, not at the h the study runs). Decided from
   failure counts only, with no arm's error seen. Phase 0's results stand; phases 1 to 4 are redone under
   revision r5.
+
+- **R6 (2026-11-29), the analysis specification.** Building the end-to-end analysis code from the result files to the
+  headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts
+  pair, the bootstrap seed, the competence gate's set, H3b's words for a correlation, the coarse-solver test, missing
+  results, and others) and one contradiction with the code: the test sets opened only after H3a passed, yet rows
+  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification) and in
+  `p3b/stats/analysis.py`; the two claims of the coarse-solver statement are made mutually exclusive; test sets
+  open after H3a's final record, pass or defect. Decided on synthetic results only, before any arm's error was
+  seen; the pilot is unaffected.
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language

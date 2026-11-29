@@ -215,6 +215,24 @@ measured at each h of the grid and U-long uses A-primary's chosen h. Phase 0 sta
 revision); phases 1 to 4 are redone under r5. Whether U+F's and P's unfinished runs at the larger learning rates
 were divergences of the rate itself is not looked into: the rule picks among the finished runs.
 
+## 1e. The analysis specification (R6, 2026-11-29)
+
+**What.** Nothing assembled the confirmatory result files into the registered tests, words and headline. Writing that
+code (`p3b/stats/analysis.py`, `scripts/analyse.py`, `tests/test_confirmatory_analysis.py`; synthetic worlds only: a
+precise and a noisy null, S decisive in every system, a mixed world, gate failures, missing cells) listed 25 places
+where PREREG Sections 5 to 8 leave a choice open, and one contradiction with the code (`cells.evaluate_cell` opened a
+test set only after H3a passed, while rows 8b and 10b need test results with H3a = defect). Further gaps found on the
+way: no writer for the reference-gate record, the batched throughput, H6's regrets, H3b's balance drift, RH_ads per
+row, or the full decoder check on the OOD set; `words.consistency_h4` called a NOT TESTABLE verdict INCONSISTENT; and
+`tests.tost` rejected at p < α while Holm rejects at p ≤ α.
+
+**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 18).** Each open choice is fixed there; the
+choices follow the reading the PREREG text supports best and, where two readings were possible, the more conservative
+one (an untestable hypothesis keeps p = 1 and k; the coarse-solver claims are exclusive, the "unnecessary" claim
+needing S not shown superior). New thresholds were set only where the PREREG named words without a rule: H3b's
+words for ρ (0.3, the conventional lower bound of a moderate rank correlation, in the role 0.8 plays for a ratio).
+Decided on synthetic results only, before any arm was evaluated; the pilot and its stage values are unaffected.
+
 ## 2. The compute ceiling: needed at the freeze
 
 **What.** PREREG Section 11: a hard ceiling of 700 CPU-equivalent hours, with a reduction order that
