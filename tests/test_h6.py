@@ -245,17 +245,33 @@ def test_latent_w_css_through_the_rollout_matches_closed_form():
 
 
 # ---- the reference's W_CSS -------------------------------------------------------------------------------
-def test_reference_w_css_equals_the_gate_release(tmp_path):
-    from p3b import gates
-    from p3b.generate import generate_trajectory
-    pt = h6.design_point(SCEN, {"alpha": 0.6, "beta": 0.6, "T_des": 340.0}, 2)
-    ref = h6.reference_w_css(pt, MAT, N_z=16)
-    assert ref["ok"] and len(ref["W"]) == 2 and ref["W_css"] == ref["W"][-1]
-    path = str(tmp_path / "t.npz")
-    res = generate_trajectory("A", pt, MAT, 16, 16, path=path)
-    assert res.ok
-    np.testing.assert_allclose(ref["W"], gates.cycle_release(path), rtol=1e-9)
+def test_reference_w_css_equals_the_gate_release(monkeypatch):
+    """The reference's W per cycle from its cumulative ports equals the reference gate's cycle_release (the W
+    of the CSS rule) on the same ports; a cheap fake simulator replaces the 2048-cell column."""
+    from p3b import gates, simulate_a
+    rng = np.random.default_rng(0)
+    n_cyc, ns = 4, 200
+    P = np.cumsum(rng.uniform(0.0, 1.0, (n_cyc * ns + 1, 7)), axis=0).reshape(-1, 7)
+    stored = P[:-1].reshape(n_cyc, ns, 7)
+
+    def fake_sim(point, material, N_z, n_snap=200, on_cycle=None, column_cls=None):
+        assert (N_z, n_snap, int(point["n_cycles"])) == (h6.N_Z_REF, ns, n_cyc)
+        for k in range(n_cyc):
+            on_cycle(k, np.arange(ns, dtype=float), np.zeros((ns, 4)), stored[k])
+        return simulate_a.TrajectoryResult(True, None, "ok", 0.1, [], P[-1].tolist())
+    monkeypatch.setattr(simulate_a, "simulate_trajectory_a", fake_sim)
+    pt = h6.design_point(SCEN, {"alpha": 0.6, "beta": 0.6, "T_des": 340.0}, n_cyc)
+    ref = h6.reference_w_css(pt, MAT)
+    assert ref["ok"] and len(ref["W"]) == n_cyc and ref["W_css"] == ref["W"][-1]
+    W_gate = gates.cycle_release({"ports_cum": stored, "ports_end": P[-1]})
+    np.testing.assert_allclose(ref["W"], W_gate, rtol=1e-12)
     assert ref["css_cycle"] == gates.css_cycle(np.asarray(ref["W"]))
+
+    def failing(point, material, N_z, n_snap=200, on_cycle=None, column_cls=None):
+        return simulate_a.TrajectoryResult(False, 2, "RuntimeError: stalled", 0.1, [])
+    monkeypatch.setattr(simulate_a, "simulate_trajectory_a", failing)
+    bad = h6.reference_w_css(pt, MAT)
+    assert not bad["ok"] and bad["W_css"] is None and "stalled" in bad["message"]
 
 
 # ---- files, jobs and the command line ------------------------------------------------------------------
