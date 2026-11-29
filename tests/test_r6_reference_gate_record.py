@@ -31,7 +31,8 @@ def _timing(values=None, nz=(2048, 1024)):
           {"system": "A", "material": "Al-fumarate", "N_coarse": 1024, "N_fine": 2048, "value": v["A_Al-fumarate"]},
           {"system": "B", "material": None, "N_coarse": 512, "N_fine": 1024, "value": v["B"]},
           {"system": "A", "material": "MOF-303", "N_coarse": 512, "N_fine": 1024, "value": 0.5}]   # not at N_z
-    return {"data_cost_decision": {"N_z_A": nz[0], "N_z_B": nz[1]}, "grid_convergence": gc}
+    gc = [dict(g, physics="R3") for g in gc]          # the current reference physics (tests/test_timing_r3.py)
+    return {"physics": "R3", "data_cost_decision": {"N_z_A": nz[0], "N_z_B": nz[1]}, "grid_convergence": gc}
 
 
 def _study_level(mod, monkeypatch, tmp_path, timing=None, v1=None, contingency="missing"):
@@ -169,12 +170,14 @@ def test_missing_study_level_files_fail_their_criteria(monkeypatch, tmp_path):
                    "B": {"result": "fail", "criterion": "grid_convergence"}}
 
 
-def test_the_repositorys_own_records_pass(monkeypatch, tmp_path):
-    """verify/results_v1_2048.json and results/timing_reference.json as committed: both criteria pass at the
-    design's N_z (A 2048, B 1024)."""
+def test_the_repositorys_own_records(monkeypatch, tmp_path):
+    """verify/results_v1_2048.json as committed passes the Paper 1 limit. results/timing_reference.json passes grid
+    convergence at the design's N_z (A 2048, B 1024) only once it carries the current physics tag: the committed
+    pre-R3 file (kernels at ccb5b67 and d222a54) is refused until the R3 re-measurement is merged."""
     mod = _crg(monkeypatch)
+    r3 = json.loads((ROOT / "results" / "timing_reference.json").read_text()).get("physics") == "R3"
     for name, value in mod.study_level().items():
-        assert value == [], (name, value)
+        assert value == ([] if r3 else ["grid_convergence"]), (name, value)
 
 
 def test_grid_convergence_uses_contingency_step_1s_grid(monkeypatch, tmp_path):
