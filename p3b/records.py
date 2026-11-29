@@ -58,3 +58,36 @@ def write_h3a_gate(path, records: dict) -> dict:
     out = {k: h3a_final(records, k) for k in records}
     _atomic_json(path, out)
     return out
+
+
+# ---- contingency (R6 item 14) ------------------------------------------------------------------------------
+CONTINGENCY_STEPS = (1, 2, 3, 4)          # PREREG 2, data-cost contingency, in order
+
+
+def contingency_record(steps=(), N_z: int | None = None, note: str = "") -> dict:
+    """contingency.json: the data-cost contingency steps applied (PREREG 2; a prefix of 1-4, default none) and the
+    values they set, the same for every system and material:
+
+        {"steps_applied": [int, ...], "N_z": int | null, "long_test_cycles": 60 | 40, "h1_cycle": 50 | 30,
+         "long_validation_cycles": [40, 60] | [20, 40], "train_pool": 256 | 192, "replication_long_test": 48 | 24,
+         "note": str}
+
+    N_z: the fine grid after step 1 (halved once or twice; at least 256, a power of two so that 128 cells divide
+    it), null when step 1 was not applied."""
+    steps = [int(s) for s in steps]
+    if steps != list(CONTINGENCY_STEPS[:len(steps)]):
+        raise ValueError(f"contingency steps {steps} are not applied in order (a prefix of {list(CONTINGENCY_STEPS)})")
+    if (1 in steps) != (N_z is not None):
+        raise ValueError("N_z is given exactly when step 1 (N_z halved) was applied")
+    if N_z is not None and (N_z < 256 or N_z & (N_z - 1)):
+        raise ValueError(f"N_z = {N_z}: step 1 keeps N_z >= 256 with an integer coarsening onto 128 cells")
+    cut = 2 in steps
+    return {"steps_applied": steps, "N_z": N_z, "long_test_cycles": 40 if cut else 60, "h1_cycle": 30 if cut else 50,
+            "long_validation_cycles": [20, 40] if cut else [40, 60], "train_pool": 192 if 3 in steps else 256,
+            "replication_long_test": 24 if 4 in steps else 48, "note": str(note)}
+
+
+def write_contingency(path, steps=(), N_z: int | None = None, note: str = "") -> dict:
+    rec = contingency_record(steps, N_z, note)
+    _atomic_json(path, rec)
+    return rec
