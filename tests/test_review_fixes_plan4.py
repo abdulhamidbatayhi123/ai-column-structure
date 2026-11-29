@@ -105,7 +105,7 @@ def test_test_set_evaluation_requires_the_h3a_gate(study, tmp_path):
     c = Cell("U", "A", "MOF-303", "full", 0)
     train_cell(c, str(study), str(tmp_path), _cp(), quick=QUICK)
     with pytest.raises(PermissionError, match="H3a"):
-        evaluate_cell(c, "test", str(study), str(tmp_path), _cp(), gate={"A_MOF-303": "defect"}, quick=QUICK)
+        evaluate_cell(c, "test", str(study), str(tmp_path), _cp(), gate={"A_MOF-303": "pending"}, quick=QUICK)
     out = evaluate_cell(c, "test", str(study), str(tmp_path), _cp(), gate={"A_MOF-303": "pass"}, quick=QUICK)
     rows = json.loads(out.read_text())["rows"]
     assert {r["set"] for r in rows} == {"test"} and rows[0]["design_index"] == 9

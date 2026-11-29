@@ -42,6 +42,15 @@ def load_isotherm(name: str) -> MultiTermIsotherm:
     return from_fit(fits[name], DH_C[name])
 
 
+def step_rh(name: str, T: float) -> float:
+    """The relative humidity of the material's isotherm step at temperature T: where the cooperative term is half
+    filled, x = b(T) c = a2 (the fit's a2_step_RH at its reference temperature, moved with T by the shared heat
+    DH_C). PREREG 2 stratifies R-H1 and R-H2 by RH_ads below and above 1.2 x this value at T_ads (R6 item 13)."""
+    iso = load_isotherm(name)
+    a2 = iso.terms[1][1]
+    return float(a2 / (iso.b(T) * p_sat(T) / (R * T)))
+
+
 def c_in_from_rh(rh: float, T: float) -> float:
     """Water vapour concentration (mol m^-3) at relative humidity rh and temperature T."""
     return float(rh * p_sat(T) / (R * T))

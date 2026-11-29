@@ -1,7 +1,7 @@
 """R6 item 8: H5's decoder check applies every criterion of PREREG 5.1 to the OOD set with the study autoencoders
 (the full-data autoencoders, every seed). One job per A-primary full-data study autoencoder (beside the floor jobs)
-writes <ae job>_decoder_gate_ood.json; p3b.records merges them into decoder_gate_ood.json, {key: gate} in the format
-of cells.gate_ae's "gate" dict (the worst seed per criterion, passed only if every seed passed, plus by_seed)."""
+writes <ae job>_decoder_gate_ood.json; p3b.records merges them into decoder_gate_ood.json, {key: [gate dict per seed]}
+in the format of cells.gate_ae's "gate" dict (the shape p3b/stats/analysis.py reads)."""
 import importlib.util
 import json
 import pathlib
@@ -81,19 +81,17 @@ def _gate(f, oc, ok):
             "outlet_c": oc, "outlet_T": 0.001, "balance_N": 0.002, "balance_E": 0.003, "passed": ok}
 
 
-def test_merge_takes_the_worst_seed_per_criterion(tmp_path):
+def test_merge_lists_one_gate_per_seed_in_seed_order(tmp_path):
     from p3b.records import write_decoder_gate_ood
+    gates = {1: _gate(0.015, 0.001, True), 0: _gate(0.01, 0.03, False)}
     paths = []
-    for s, (f, oc, ok) in enumerate([(0.01, 0.03, False), (0.015, 0.001, True)]):
+    for s, g in gates.items():                           # files in any order
         p = tmp_path / f"s{s}.json"
-        p.write_text(json.dumps({"key": KEY, "seed": s, "gate": _gate(f, oc, ok)}))
+        p.write_text(json.dumps({"key": KEY, "seed": s, "gate": g}))
         paths.append(p)
     out = tmp_path / "decoder_gate_ood.json"
     rec = write_decoder_gate_ood(out, paths)
-    g = rec[KEY]
-    assert g["field_nrmse"] == 0.015 and g["outlet_c"] == 0.03 and g["passed"] is False
-    assert g["field_nrmse_per_field"] == [0.015, 0.0075, 0.00375]
-    assert set(g["by_seed"]) == {"0", "1"} and GATE_KEYS <= set(g)
+    assert rec == {KEY: [gates[0], gates[1]]}
     assert json.loads(out.read_text()) == rec
 
 

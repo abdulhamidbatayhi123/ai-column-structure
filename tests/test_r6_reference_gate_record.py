@@ -1,5 +1,6 @@
 """R6 item 5: reference_gate.json from the existing reference-gate checks (scripts/check_reference_gate.py, p3b.gates):
-{"<key>": {"passed": bool, "failed": [criterion names]}}, every stored trajectory of the key checked."""
+{"<key>": "pass" | {"result": "fail", "criterion": str}} (the shape p3b/stats/analysis.py reads), every stored
+trajectory of the key checked."""
 import importlib.util
 import json
 from pathlib import Path
@@ -54,7 +55,7 @@ def test_record_per_key_lists_the_failed_criteria(monkeypatch, tmp_path):
     root = _tree(tmp_path)
     out = tmp_path / "reference_gate.json"
     rec = mod.write_record(str(root), str(out))
-    assert rec == {"A_MOF-303": {"passed": False, "failed": ["closure_stored"]}, "B": {"passed": True, "failed": []}}
+    assert rec == {"A_MOF-303": {"result": "fail", "criterion": "closure_stored"}, "B": "pass"}
     assert json.loads(out.read_text()) == rec
 
 
@@ -62,15 +63,16 @@ def test_a_key_without_trajectories_fails(monkeypatch, tmp_path):
     mod = _crg(monkeypatch)
     _fake(mod, monkeypatch)
     (tmp_path / "s" / "B").mkdir(parents=True)
-    assert mod.record(str(tmp_path / "s")) == {"B": {"passed": False, "failed": ["no stored trajectories"]}}
+    assert mod.record(str(tmp_path / "s")) == {"B": {"result": "fail", "criterion": "no stored trajectories"}}
 
 
 def test_a_nan_fails_its_criterion(monkeypatch, tmp_path):
     mod = _crg(monkeypatch)
     _fake(mod, monkeypatch)
     monkeypatch.setattr(mod.gates, "floor_share", lambda f: float("nan"))
+    monkeypatch.setattr(mod.gates, "rate_identity_max", lambda f: 1.0)
     rec = mod.record(str(_tree(tmp_path)))
-    assert rec["B"] == {"passed": False, "failed": ["floor_share"]}
+    assert rec["B"] == {"result": "fail", "criterion": "rate_identity, floor_share"}
 
 
 def test_cli_record_mode(monkeypatch, tmp_path):
@@ -78,7 +80,7 @@ def test_cli_record_mode(monkeypatch, tmp_path):
     _fake(mod, monkeypatch)
     out = tmp_path / "rg.json"
     assert mod.cli(["--record", str(out), str(_tree(tmp_path))]) == 0
-    assert json.loads(out.read_text())["B"]["passed"] is True
+    assert json.loads(out.read_text())["B"] == "pass"
     assert mod.cli([str(_tree(tmp_path / "again") / "B" / "train")]) == 0     # the per-directory mode is kept
 
 

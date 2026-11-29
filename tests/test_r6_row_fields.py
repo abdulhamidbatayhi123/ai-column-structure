@@ -1,4 +1,5 @@
-"""R6 items 7 and 13: every per-cell result row carries RH_ads (system A: the trajectory's design point; None for B)
+"""R6 items 7 and 13: every per-cell result row carries RH_ads and RH_step (system A: the trajectory's design point
+and its isotherm's step RH at T_ads; None for B)
 and balance_drift_50: the arm's water-balance residual (B: energy) summed over the steps of cycle 50 and normalised
 by that cycle's feed water (B: the Section 5 energy normaliser), with balance_drift_cycle saying which cycle was used
 (the H1 cycle, 30, when contingency step 2 cut the long test to 40 cycles; None when neither is stored)."""
@@ -14,6 +15,16 @@ from p3b.eval import evaluate as ev
 from p3b.eval.violations import cycle_drift, drift_cycle
 
 KEY = "A_MOF-303"
+
+
+def test_step_rh_is_the_fits_step_at_its_reference_temperature_and_rises_with_t():
+    import json as _json
+    from p3b.materials import FIT_PATH, step_rh
+    with open(FIT_PATH) as f:
+        fits = _json.load(f)
+    for m in ("MOF-303", "Al-fumarate"):
+        assert step_rh(m, 303.15) == pytest.approx(fits[m]["a2_step_RH"], rel=1e-12)
+        assert step_rh(m, 293.15) < step_rh(m, 303.15) < step_rh(m, 313.15)
 
 
 def test_drift_cycle_is_50_or_the_h1_cycle_of_the_contingency():
@@ -74,6 +85,8 @@ def test_solver_rows_carry_rh_ads_and_the_drift(long2, monkeypatch):
     phys = _physics("A", "MOF-303", ds)
     rows = ev.evaluate_files({"C@8": [f]}, ds, phys, 2, 0)
     assert rows[0]["RH_ads"] == pytest.approx(0.45)
+    from p3b.materials import step_rh
+    assert rows[0]["RH_step"] == pytest.approx(step_rh("MOF-303", POINT_A["T_ads"]), rel=1e-12)
     assert rows[0]["balance_drift_50"] is None and rows[0]["balance_drift_cycle"] is None   # 2 stored cycles
     monkeypatch.setattr(ev, "drift_cycle", lambda n: 1)
     row = ev.evaluate_files({"C@8": [f]}, ds, phys, 2, 0)[0]
@@ -93,5 +106,5 @@ def test_latent_rows_carry_rh_ads_and_the_drift(long2, tmp_path, monkeypatch):
     monkeypatch.setattr(ev, "drift_cycle", lambda n: 1)
     out = evaluate_cell(c, "long_test", str(long2), str(tmp_path), _cp(), gate={KEY: "pass"}, quick=q)
     rows = json.loads(out.read_text())["rows"]
-    assert rows and all(r["RH_ads"] == pytest.approx(0.45) for r in rows)
+    assert rows and all(r["RH_ads"] == pytest.approx(0.45) and r["RH_step"] > 0 for r in rows)
     assert all(r["balance_drift_cycle"] == 1 and isinstance(r["balance_drift_50"], float) for r in rows)

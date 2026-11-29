@@ -1,7 +1,8 @@
 """R6 item 11 (PREREG 5, Cost): the batched throughput and the latency of every arm, measured once per arm in the final
 kernel with p3b.eval.cost's functions: one cost job per (system and material, arm) on the full-data seed-0 cell,
 alone in its Kaggle session (never packed) on 4 threads, writing <cell job>_cost.json; p3b.records merges them into
-cost.json, {"<key>": {"<arm or C@grid>": {"throughput": float, "latency": float}}}."""
+cost.json {"<key>": {"<arm or C@grid>": throughput}} and cost_latency.json of the same shape (the shapes
+p3b/stats/analysis.py reads)."""
 import importlib.util
 import json
 import pathlib
@@ -112,10 +113,10 @@ def test_merge_cost(tmp_path):
     b = tmp_path / "b.json"
     b.write_text(json.dumps({"key": KEY, "arm": "C", "cost": {"C@32": {"throughput": 1.0, "latency": 2.0}}}))
     out = tmp_path / "cost.json"
-    rec = write_cost(out, [a, b])
-    assert rec == {KEY: {"U": {"throughput": 10.0, "latency": 0.1}, "U+proj": {"throughput": 5.0, "latency": 0.2},
-                         "C@32": {"throughput": 1.0, "latency": 2.0}}}
-    assert json.loads(out.read_text()) == rec
+    thr, lat = write_cost(out, [a, b])
+    assert thr == {KEY: {"U": 10.0, "U+proj": 5.0, "C@32": 1.0}}
+    assert lat == {KEY: {"U": 0.1, "U+proj": 0.2, "C@32": 2.0}}
+    assert json.loads(out.read_text()) == thr and json.loads((tmp_path / "cost_latency.json").read_text()) == lat
     with pytest.raises(ValueError, match="twice"):
         write_cost(tmp_path / "x.json", [a, a])
 

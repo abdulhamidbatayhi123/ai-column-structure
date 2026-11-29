@@ -30,7 +30,8 @@ def main(argv=None) -> int:
     h.add_argument("--key", required=True)
     h.add_argument("--record", required=True, choices=["pass", "defect"])
     h.add_argument("--fixes", nargs="*", default=[])
-    for name, what in (("decoder-ood", "decoder_gate_ood.json (R6 item 8)"), ("cost", "cost.json (R6 item 11)")):
+    for name, what in (("decoder-ood", "decoder_gate_ood.json (R6 item 8)"),
+                       ("cost", "cost.json and cost_latency.json beside it (R6 item 11)")):
         m = sub.add_parser(name, help=f"merge the jobs' files into {what}")
         m.add_argument("--out", required=True)
         m.add_argument("files", nargs="+")
@@ -46,7 +47,7 @@ def main(argv=None) -> int:
         if os.path.exists(a.out):
             with open(a.out) as f:
                 old = json.load(f)
-        rec = records.write_h3a_gate(a.out, {**old, a.key: {"record": a.record, "fixes_applied": a.fixes}})
+        rec = records.write_h3a_gate(a.out, {**old, a.key: {"record": a.record, "fixes": a.fixes}})
     print(json.dumps(rec))
     return 0
 

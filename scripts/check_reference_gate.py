@@ -11,10 +11,11 @@ The second form (PREREG 6, R6 items 5 and 9) checks every stored trajectory unde
 recursively; key = p3b.pilot.rules.pilot_key, e.g. data/study/A_MOF-303) with the same checks and writes
 reference_gate.json:
 
-    {"<key>": {"passed": bool, "failed": [criterion names, in the order of `checks`]}, ...}
+    {"<key>": "pass" | {"result": "fail", "criterion": "<failed criteria, comma-separated>"}, ...}
 
-A criterion is failed when it fails on any trajectory of the key (a NaN fails); a key with no stored trajectory has
-passed false and failed ["no stored trajectories"]. Exit code non-zero if any key failed. The record covers the
+(the format p3b/stats/analysis.py reads; p3b.records). A criterion fails when it fails on any trajectory of the key
+(a NaN fails), and the criteria are named in the order of `checks`; a key with no stored trajectory fails with
+criterion "no stored trajectories". Exit code non-zero if any key failed. The record covers the
 per-file criteria of PREREG 5.3 only: the Paper 1 limit at N_z = 2048 and grid convergence are not per-file checks.
 """
 import glob
@@ -46,7 +47,7 @@ def checks(f) -> list:
 
 
 def record(root: str) -> dict:
-    """{key: {"passed", "failed"}} over every stored trajectory of each key directory under root."""
+    """{key: "pass" | {"result": "fail", "criterion"}} over every stored trajectory of each key directory under root."""
     out = {}
     for d in sorted(p for p in glob.glob(os.path.join(root, "*")) if os.path.isdir(p)):
         files = sorted(glob.glob(os.path.join(d, "**", "*.npz"), recursive=True))
@@ -57,8 +58,9 @@ def record(root: str) -> dict:
                     failed.append(name)
         order = [c for c in ("production", "closure_integ", "closure_stored", "rate_identity", "fine_production",
                              "entropy_gate", "floor_share") if c in failed]
-        out[os.path.basename(d)] = ({"passed": False, "failed": [NO_FILES]} if not files
-                                    else {"passed": not order, "failed": order})
+        if not files:
+            order = [NO_FILES]
+        out[os.path.basename(d)] = {"result": "fail", "criterion": ", ".join(order)} if order else "pass"
     return out
 
 
@@ -91,8 +93,8 @@ def cli(argv) -> int:
     if argv and argv[0] == "--record":
         rec = write_record(argv[2], argv[1])
         for key, r in rec.items():
-            print(f"{'PASS' if r['passed'] else 'FAIL'} {key} {', '.join(r['failed'])}")
-        return 0 if all(r["passed"] for r in rec.values()) and rec else 1
+            print(f"PASS {key}" if r == "pass" else f"FAIL {key} {r['criterion']}")
+        return 0 if rec and all(r == "pass" for r in rec.values()) else 1
     return main(argv[0])
 
 

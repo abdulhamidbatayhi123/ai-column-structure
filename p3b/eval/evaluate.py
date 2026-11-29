@@ -4,7 +4,7 @@ Per trajectory (and the seed it was trained with): e_k per cycle (physical-field
 on W_k (A) or Q_k (B) with the same quadrature for model and reference, the failure cycle with
 capping at 0.5, the violation counts (water, energy: normalised residual above 10 x the reference
 floor; entropy: production per second below -tau_S), the projected arms' defect flags, and CPU
-time; RH_ads (A's design point; R6 item 13) and the balance drift of H3b (balance_drift_50 and the cycle
+time; RH_ads and RH_step (A's design point and its isotherm's step RH at T_ads; R6 item 13) and the balance drift of H3b (balance_drift_50 and the cycle
 used, balance_drift_cycle; R6 item 7, row_drift). The floors and tau_S are pilot values (PREREG 10), passed in.
 """
 from __future__ import annotations
@@ -40,9 +40,14 @@ def row_drift(res: dict, norm: dict, j: int, ns: int, ds, n_stored: int) -> tupl
     return cycle_drift(r, scale[j, c - 1], ns, c), c
 
 
-def _rh_ads(ds, j):
-    """The trajectory's RH_ads from its design point (system A; None for B), R6 item 13."""
-    return float(ds.meta[j]["point"]["RH_ads"]) if ds.system == "A" else None
+def _rh(ds, j) -> dict:
+    """{"RH_ads", "RH_step"} of trajectory j (R6 item 13): its design point's RH_ads and the step RH of its material's
+    isotherm at its T_ads (p3b.materials.step_rh); both None for system B."""
+    if ds.system != "A":
+        return {"RH_ads": None, "RH_step": None}
+    from p3b.materials import step_rh
+    pt = ds.meta[j]["point"]
+    return {"RH_ads": float(pt["RH_ads"]), "RH_step": step_rh(ds.meta[j]["material"], float(pt["T_ads"]))}
 
 
 def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: float, seed: int,
@@ -95,7 +100,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
                                      "energy_scale": norm["energy_scale"][j, cyc]},
                                     floors if A else {**floors, "N": None}, tau_S, dt)
         drift, drift_c = row_drift(res or {}, norm, j, ns, ds, ds.X.shape[1])
-        rows.append({"trajectory": j, "seed": int(seed), "RH_ads": _rh_ads(ds, j), "balance_drift_50": drift,
+        rows.append({"trajectory": j, "seed": int(seed), **_rh(ds, j), "balance_drift_50": drift,
                      "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                      "eps": [float(x) for x in eps_c], "failed_cycle": failed, "violations": viol,
                      "violations_method": method, "flags": {k: int(v) for k, v in r.flags.items()},
@@ -165,7 +170,7 @@ def evaluate_files(files_by_arm: dict, ds, phys, n_cycles: int, seed: int, floor
                                               "energy_scale": norm["energy_scale"][j, cyc]},
                                         floors if A else {**floors, "N": None}, tau_S, dt)
             drift, drift_c = row_drift(res, norm, j, ns, ds, ds.X.shape[1])
-            rows.append({"arm": arm_name, "trajectory": j, "seed": int(seed), "RH_ads": _rh_ads(ds, j),
+            rows.append({"arm": arm_name, "trajectory": j, "seed": int(seed), **_rh(ds, j),
                          "balance_drift_50": drift, "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                          "eps": [float(x) for x in eps_c], "failed_cycle": failed,
                          "violations": viol, "violations_method": "trapezoid on own snapshots",
