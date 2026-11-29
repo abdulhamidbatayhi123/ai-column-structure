@@ -11,7 +11,7 @@ from scipy import stats as st
 
 LR_GRID = (3e-4, 1e-3, 3e-3)
 IMPROVEMENT = 0.02            # per 1,000 iterations
-H_RATE = 1e-4                 # S's entropy-violation rate (fraction of steps)
+H_RATE = 1e-4                 # S's entropy-violation rate (fraction of snapshot intervals)
 DEFECT_CAP = 1e-3
 K_TOL = 0.01
 POWER = 0.8
@@ -97,8 +97,11 @@ def tau_S_from(ref_production, floor: float) -> float:
 
 def thresholds(floors: dict, ref_production, g2, defects_per_step, tau_ref: float, tau_floor: float) -> dict:
     """Per system and material: violation thresholds (10 x the reference floors), tau_S, kappa (1e-3 x
-    the median |P grad S|^2), the projection-defect bound (10 x the 99.9th percentile of defect steps
-    per step, capped at 1e-3 of steps) and tau_ref (from the reference gate, passed through).
+    the median |P grad S|^2), the projection-defect bound (10 x the pilot's 99.9th percentile, over
+    trajectories, of the share of snapshot intervals with a defect, an interval counting once if any defect flag
+    is set in it, at the chosen h, capped at 1e-3; PREREG 10) and tau_ref (from the reference gate, passed
+    through). defects_per_step holds those per-trajectory shares (p3b.pilot.runs.h_check); the name is kept for
+    the callers and the collected pilot files, though the unit is the snapshot interval, not the RK4 step.
 
     tau_S is a noise floor independent of the arm under test: 10 x the 99.9th percentile of the
     negative values of the production rate computed with the model-style functionals on the pilot's

@@ -5,11 +5,11 @@ design keep improving until the freeze. The Stage-1 version (2026-11-08) answers
 - a top-journal referee round (`research/review_round3_referee_2026-11-05.md`);
 - an independent Claude Science review (hub `projects/ai-column-structure/REVIEW_cs.md`).
 
-Revisions R1 to R3 (2026-11-12 to 2026-11-16, Section 12) followed the first pilot pass. Each change
+Revisions R1 to R6 (2026-11-12 to 2026-11-29, Section 12) followed the first pilot pass. Each change
 is in `docs/prereg_rationale_3B.md`, which also holds every reason, so the rules
 here stay operational. The freeze happens after the pilot (Section 10) and before any
-confirmatory data: this file is copied to `PREREG_P3B.md`, and its commit hash and SHA-256 are
-recorded. Values marked ⟨pilot⟩ are set by the rules in Section 10. If the study goes to a
+confirmatory data: this file is copied to `PREREG_P3B.md` and deposited with the code and the pilot values, as
+Section 12 states. Values marked ⟨pilot⟩ are set by the rules in Section 10. If the study goes to a
 Registered Report, the pilot runs before the Stage-1 submission, so a Stage-1 reviewer sees
 filled numbers.
 
@@ -67,7 +67,7 @@ thermodynamics.
 | S | structured (fixed E and S, metriplectic term, port projection) | 5 | 5 | 3 | 3 / 3 | 5 / 5 |
 | S-L | as S, with learned scalar potentials E_θ and S_θ | 5 | 5 | - | - | 3 / 3 |
 | S−M | S without the metriplectic term | 5 | - | - | - | - |
-| S−Π | S without the port projection | 5 | - | - | - | - |
+| S−Π | S without the in-field port projection (the balance equalities and the entropy correction of formulation 5.3); the integrator's post-step balance projection (formulation 5.4) is kept, as for every projected arm | 5 | - | - | - | - |
 | FNO | autoregressive 1-D Fourier neural operator (descriptive) | 3 | 3 | - | - | - |
 | C | consistent finite-volume scheme, 16/32/64/128 cells, compensated (no learning) | 1 (deterministic) | - | - | 1 | 1 |
 | C+L | C at 32 cells with learned non-negative closure multipliers | 3 | 3 | - | - | - |
@@ -88,7 +88,9 @@ thermodynamics.
 
 ## 1. Background and the prior
 
-Paper 1 of this program (archive doi:10.5281/zenodo.23323685; numbers from its `results/l4b_v3_verdict.json` via `paper/numbers.tex`) measured what a
+Paper 1 of this program (archive v2.0.1, doi:10.5281/zenodo.23704400, the release whose solver files this study
+imports unchanged and checks by SHA-256, `p3b/_paper1.py`; numbers from its `results/l4b_v3_verdict.json` via
+`paper/numbers.tex`, identical in its earlier record v1.0.5, doi:10.5281/zenodo.23323685) measured what a
 physics-residual loss does for a neural surrogate of the same column. On held-out materials,
 the best physics-weighted arm (weight 10⁻⁵) had error 0.0211 against 0.0231 for its data-only
 twin, a 9 % gain. On held-out times it gave nothing (0.0132 against 0.0131). Two heavily
@@ -132,7 +134,10 @@ effective conductivity (revision R3, `p3b/packed_bed.py`):
 The resulting δ_eff = (k_z − 0.10)/(ρ_g C_pg v d_p) runs from 0.77 at v = 0.03 m s⁻¹ to 1.65 at
 0.30 m s⁻¹. Its low end is Yagi, Kunii and Wakao's (1960) measured one-phase δ of 0.7 to 0.8.
 The LDF coefficient follows from the pellet by Paper 1's Glueckauf relation with the
-material's own isotherm.
+material's own isotherm. The molecular diffusivity of water vapour in air enters with two values, both inherited
+from Paper 1 (release v2.0.1) unchanged: 2.5 × 10⁻⁵ m² s⁻¹ in the axial dispersion D_L = 0.7 D_m + 0.5 d_p v/ε
+(Ruthven's form, as in Paper 1's `build_physics`) and 2.6 × 10⁻⁵ m² s⁻¹ in the Glueckauf LDF coefficient (Paper
+1's `D_M_WATER`).
 
 **Materials** (fixed now, before the pilot; `docs/materials_3B.md`, numbers from
 `verify/materials/fit_isotherms.json`):
@@ -202,7 +207,7 @@ half-cycle (the half-cycles differ in length, so the snapshot interval differs b
 
 | set | A-primary | A-replication | B | use |
 |---|---|---|---|---|
-| pilot | 48 (32 × 6 train, 16 × 60 validate) | 8 × 60 | 8 × 60 | Section 10 only; never confirmatory |
+| pilot | 48 (32 × 6 train, 16 × 60 validate) | 8 × 60 (6 training, 2 validation) | 8 × 60 (6 training, 2 validation) | Section 10 only; never confirmatory |
 | train pool | 256 × 6 | 256 × 6 | 256 × 6 | fitting; nested subsets 16 ⊂ 32 ⊂ 64 ⊂ 128 ⊂ 256 |
 | validation | 32 × 6 | 32 × 6 | 32 × 6 | the decoder gate, H3a |
 | long validation | 4 × 60 | 4 × 60 | 4 × 60 | the decoder gate at cyclic steady state, H3a |
@@ -250,7 +255,7 @@ hyperparameters of Section 4.
   so S and S-L differ in the bracket's potentials alone and the contrast isolates "fixed
   physical potentials" (revised after the cs-org1 review T5, F3). This is the
   tLaSDI/GFINN-style control for that attribution.
-- **S−M and S−Π.** S without the metriplectic term, and S without the port projection.
+- **S−M and S−Π.** S without the metriplectic term, and S without the in-field port projection (the balance equalities and the entropy correction of formulation 5.3); the integrator's post-step balance projection (formulation 5.4) is kept, as for every projected arm.
 - **FNO.** An autoregressive 1-D FNO on the stored coarse fields and outlet channels,
   conditioned on the cycle inputs: 4 Fourier layers, 16 modes, width 64. Same multi-step
   rollout training and budget rule.
@@ -357,7 +362,8 @@ hyperparameters of Section 4.
     over the validation trajectory-cycles; Paper 1 forbids pooling fields of very different
     variance), with the stored-channel version reported beside it;
   - outlet RMSE of c_out/c_in ≤ 0.02, and of (T_out − T_low)/(T_high − T_low) ≤ 0.02;
-  - |N̂ − N| ≤ 0.01 W_ref and |Ê − E| ≤ 0.01 (|ΔH| W_ref + ∫|wall heat| dt) (B: the analogues).
+  - |N̂ − N| ≤ 0.01 W_ref and |Ê − E| ≤ 0.01 (|ΔH| W_ref + ∫|wall heat| dt) (B: the analogues), each
+    balance error taken as its maximum over every validation snapshot (not an average).
 
   The same must hold on long validation at cycles 40 to 60, if the pilot shows the cyclic
   steady state after cycle 6. Decoder error is also reported on the OOD set and at cycle 50.
@@ -443,7 +449,7 @@ decoder error exceeds the Section 5.1 thresholds.
 
 **H6** (design decisions), 8 operating scenarios:
 - Each scenario fixes (RH_ads, T_ads, v) and maximises the cyclic-steady-state productivity
-  W_CSS/(t_A + t_D) over (α, β, T_des) on a 6 × 6 × 5 grid inside the training box.
+  W_CSS/(t_A + t_D) over (α, β, T_des) on a 6 (α) × 6 (β) × 5 (T_des) grid inside the training box.
 - Each arm's optimum is re-simulated with the reference. The reference also evaluates a
   20-point Sobol design per scenario.
 - The benchmark set is fixed: the 20 Sobol points plus the reference-evaluated optima of the
@@ -564,7 +570,7 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
 17. **Secondary contrasts** print the ratio exp(HL) with its 90 % pigeonhole interval, on H1's, H2's and H4's
     statistics wherever both arms have cells.
 18. A verdict that is NOT TESTABLE counts as INCONCLUSIVE in the consistency tables of Section 7.
-19. **H6's search** (`p3b/h6.py`). The 6 × 6 × 5 grid spans the closed training box of (α, β, T_des) with its end
+19. **H6's search** (`p3b/h6.py`). The 6 (α) × 6 (β) × 5 (T_des) grid spans the closed training box of (α, β, T_des) with its end
     points (numpy linspace). Every arm and the reference run each design for A-primary's pilot cyclic-steady-state
     cycle count, and W_CSS is the W of the last cycle; no steady-state rule is applied to a learned rollout. An
     arm's W comes from its own outlet, scored as in the evaluation (trapezoid rule, left rectangle for the last
@@ -705,8 +711,8 @@ no error value is seen by arm (blinding). It sets exactly the following, and not
   trained there (R2, R5). If the chosen h for any key differs from the provisional 2 steps at which
   phases 1 to 3 trained, phases 1 to 3 are redone at the chosen h before phase 4 (T12);
 - **thresholds:** the violation thresholds, τ_S, τ_ref, κ, and the projection-defect bound
-  (10 × the pilot's 99.9th percentile of defect intervals per 10⁴ snapshot intervals at the chosen h,
-  capped at 10⁻³; an interval counts once if any defect flag is set in it);
+  (10 × the pilot's 99.9th percentile, over trajectories, of the share of snapshot intervals with a
+  defect (an interval counts once if any defect flag is set in it) at the chosen h, capped at 10⁻³);
   each is set separately per system and material;
 - **SDs:** the upper-80 % trajectory and seed SDs for the power simulation and the H4 margin;
 - **timing:** the reference timing at 512, 1024 and 2048 cells, grid convergence at
@@ -777,6 +783,12 @@ The program's discipline applies:
 - a live citation gate;
 - the correction ledger `RETRACTIONS_P3B.md`;
 - the frozen commit hash in every results file.
+
+**The freeze and its deposit.** At the freeze, after the pilot and before any confirmatory kernel runs, this
+file is copied to `PREREG_P3B.md` and the frozen protocol is deposited on Zenodo as a versioned record with a
+DOI: `PREREG_P3B.md`, the code at the freeze commit and the pilot's chosen values (`results/pilot_values.json`,
+written by `scripts/pilot_rules.py` with its inputs' SHA-256, and `results/pilot_stage.json`). The ceiling's count starts at that commit (Section 11). The paper
+records the deposit's DOI, the freeze commit's hash and the SHA-256 of `PREREG_P3B.md`.
 
 Deviations after the freeze are logged with their date, reason and affected hypotheses, and
 both analyses are reported.

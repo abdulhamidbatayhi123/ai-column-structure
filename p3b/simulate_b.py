@@ -1,6 +1,6 @@
 """System B reference cycles: the two-temperature thermocline store with flow reversal.
 
-One trajectory is a sequence of cycles at one design point (PREREG_P3B_draft.md, Section 4):
+One trajectory is a sequence of cycles at one design point (PREREG_P3B_draft.md, Section 2):
 charge with hot fluid at T_hot entering at z = 0 (v > 0) for alpha*t_front, then discharge with
 cold fluid at T_cold entering at z = L (v < 0, same |v|) for beta*alpha*t_front, where
 t_front = L (C_f + C_s) / (rho_f c_f |v|). The bed starts uniform at T_cold. The wall loses heat

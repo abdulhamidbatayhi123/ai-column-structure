@@ -37,15 +37,20 @@ license: MIT
 references:
   - type: software
     title: >-
-      Code, results and pre-registrations for: The coefficient map, not the basis
+      Code, results and pre-registrations for: Machine-learning surrogates of MOF
+      water-adsorption beds: the coefficient map, not the basis, limits accuracy on unseen
+      materials
     authors:
       - given-names: Abdulhamid
         family-names: Batayhi
-    doi: "10.5281/zenodo.23323685"
+    version: v2.0.1
+    doi: "10.5281/zenodo.23704400"
+    repository-code: "https://github.com/abdulhamidbatayhi123/ai-mof-cof-dynamics"
     notes: >-
-      Paper 1. Its solver (solver_fd.py, isotherm.py, gen_parametric_dataset.py at release
-      v2.0.1) is the c_w = 0 limit of this design's reference model and is imported unchanged
-      by the verification code.
+      Paper 1, release v2.0.1 (the version cited here). Its solver (solver_fd.py, isotherm.py,
+      gen_parametric_dataset.py at this release, checked by SHA-256 in p3b/_paper1.py) is the
+      c_w = 0 limit of this design's reference model and is imported unchanged by the
+      reference and verification code.
   - type: software
     title: >-
       Code, results and pre-registration for: When can AI discover adsorption kinetics?

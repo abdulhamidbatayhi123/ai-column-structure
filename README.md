@@ -110,7 +110,7 @@ python verify/materials/fit_isotherms.py    # refits the isotherms (fetches the 
 
 ## Related work by the same author
 
-- Paper 1 (`ai-mof-cof-dynamics`, doi:[10.5281/zenodo.23323685](https://doi.org/10.5281/zenodo.23323685)):
+- Paper 1 (`ai-mof-cof-dynamics`, release v2.0.1, doi:[10.5281/zenodo.23704400](https://doi.org/10.5281/zenodo.23704400)):
   what binds a surrogate's error on unseen materials. Its solver is this design's exact
   limit.
 - Paper 2 ([`ai-kinetics-discoverability`](https://github.com/abdulhamidbatayhi123/ai-kinetics-discoverability)):

@@ -423,7 +423,7 @@ not yet measured. The structured arms evaluate the decoder and three of its grad
 every RK4 stage, and the compute plan budgets about 1 s per trajectory-cycle for them,
 batched. So a latent model is likely 10 to 30 times cheaper than the reference, and possibly
 no cheaper than a coarse consistent solver (arm C). The pilot measures both on the same
-footing (pre-registration, Section 4). 3B asks what the structure buys *for such a model*,
+footing (pre-registration, Section 10). 3B asks what the structure buys *for such a model*,
 not whether physics can be learned from scratch. The study keeps its value if arm C wins on
 cost, because its central comparison (structure against information against projection)
 does not depend on cost.
@@ -483,7 +483,7 @@ What the reference stores per snapshot, and why:
   throughout. The LDF, film and mixing production dominates the sub-cell effects. Arm S is
   therefore not expected to contradict its data, but this is an empirical property. It is
   a reference gate: `min_t (dS̄/dt − Φ_S)` is computed on every stored trajectory with the
-  stored ports (pre-registration, Section 6). Any violation beyond τ_ref is reported, and arm S
+  stored ports (pre-registration, Section 5.3). Any violation beyond τ_ref is reported, and arm S
   is declared knowingly over-constrained there.
 - **Entropy diagnostics have a floor.** The solver integrates Fick's flux, which is linear
   and defined at any c, but the entropy, μ_v/T and μ_a/T need c > 0 and q > 0. Undershoots
@@ -577,7 +577,7 @@ O(h³) residuals that are quadrature artefacts, and the comparison would be unfa
 
 **Near-dry cells stiffen the metriplectic term.** The entropic variable `−μ_v/T` grows like
 `−R ln c` in dry cells, so `P A Aᵀ P ∇Ŝ` can be stiff there. The pilot checks the RK4 step
-against it (pre-registration, Section 9).
+against it (pre-registration, Section 10).
 
 ### 5.5 What the latent guarantee does not cover
 

@@ -146,7 +146,7 @@ Kernels already run each of their commands as a separate process, so 4 runs per 
 in one job.
 
 **The ceiling (author's decision, 2026-11-12).** It is counted on Kaggle, where all the compute runs: a
-hard ceiling of 1,300 Kaggle CPU-hours of session time, the measured need at h = 2 (about 1,160 with C+L)
+hard ceiling of 1,300 Kaggle session hours (the unit PREREG Section 11 defines: per pushed kernel, the time stamp of the last line of its Kaggle log; a kernel without a readable log counts 12 hours), the measured need at h = 2 (about 1,160 with C+L)
 plus about 10 % (PREREG Section 11, revision R2). It was set before the pilot's h, iteration count or
 any error was known. On Kaggle CPU, which is free, the binding constraint is wall time (5 sessions at
 once).

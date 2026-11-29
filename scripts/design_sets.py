@@ -1,7 +1,7 @@
 """Write every pre-registered design set to data/design/<system>_<set>.json.
 
 The seeds are fixed here, once, as literals; the sets are generated once and never regenerated
-with other seeds (PREREG_P3B_draft.md, Section 4). Each file records the seed and the git commit
+with other seeds (PREREG_P3B_draft.md, Section 2). Each file records the seed and the git commit
 it was produced at, with the Python, NumPy and SciPy versions. Existing files are never
 overwritten unless --force is given (tests/test_cs_t6_fixes.py checks that every committed file
 reproduces from its recorded seed).

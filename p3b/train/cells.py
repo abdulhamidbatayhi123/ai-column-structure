@@ -144,7 +144,7 @@ def apply_reductions(cs: list, steps: list) -> list:
     return [c for c in cs if not any(_removed_by(s, c) or _removed_by_sens(s, c) for s in steps)]
 
 
-CEILING_H = 1300.0     # Kaggle CPU-hours of session time (PREREG Section 11, revision R2, 2026-11-12)
+CEILING_H = 1300.0     # Kaggle session hours (PREREG Section 11, revision R2, 2026-11-12; unit defined 2026-11-16)
 
 
 def plan_reductions(spent_h: float, remaining: list, cost_h: dict, ceiling_h: float = CEILING_H,

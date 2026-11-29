@@ -8,7 +8,7 @@ decided. Numbers are from the files named.
 | item | decision | done |
 |---|---|---|
 | 1b decoder loss | (b) MSE + 1 × the gate's balance errors² for every autoencoder | `p3b.latent.autoencoder.fit_autoencoder`, `BALANCE_WEIGHT`; PREREG revision R1 |
-| 2 ceiling | counted on Kaggle: 1,300 Kaggle CPU-hours (measured need at h = 2 about 1,160 plus about 10 %) | `p3b.train.cells.CEILING_H`; PREREG Section 11, revision R2 |
+| 2 ceiling | counted on Kaggle: 1,300 Kaggle session hours, as PREREG Section 11 defines them (measured need at h = 2 about 1,160 plus about 10 %) | `p3b.train.cells.CEILING_H`; PREREG Section 11, revision R2 |
 | 1 δ and h_v | (b) the physically right values, set from the primary sources: δ for the one-temperature system A, h_v(v) for B | pending the full texts (requested from the author through the YTÜ library); PREREG revision R3. The pilot data and the pilot phases are then redone. Phase 1 was stopped on 2026-11-12. |
 
 ## 1. Axial conduction δ (system A) and the exchange coefficient h_v (system B): needed before the pilot results are used
@@ -340,6 +340,12 @@ Assumptions, stated in `docs/compute_3B.md` §2:
 
 - τ_ref, κ, τ_S, the violation thresholds and the defect bound are set by the pilot rules (PREREG
   Section 10). They are not choices.
-- N_z stays 2048 (A) and 1024 (B): the data-cost contingency was not triggered (`docs/compute_3B.md`).
+- N_z stays 2048 (A) and 1024 (B): the data-cost contingency was not triggered (`docs/compute_3B.md`) on the
+  Task 10 timing, which predates R3. The timing, grid convergence and data-cost decision are re-measured under R3
+  (`kaggle/timing_jobs.py`, `scripts/merge_timing.py`, 2026-11-30), and the decision is re-read from that file; the
+  reference gate refuses the pre-R3 file (`p3b.provenance.REFERENCE_PHYSICS`).
+- The two water-vapour diffusivities are inherited from Paper 1 v2.0.1 unchanged and are not revisited: 2.5 × 10⁻⁵
+  m² s⁻¹ in the axial dispersion (`p3b/materials.py`, D_L = 0.7 D_m + 0.5 d_p v/ε) and 2.6 × 10⁻⁵ m² s⁻¹ in the
+  Glueckauf LDF coefficient (Paper 1's `D_M_WATER`). The reference data depend on them (PREREG Section 2).
 - Venue route: a standard pre-registered article; primary target Machine Learning: Science and
   Technology (hub T4).

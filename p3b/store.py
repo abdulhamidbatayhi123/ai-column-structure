@@ -1,4 +1,4 @@
-"""Coarse storage of reference trajectories (formulation_3B.md, Section 5.2; PREREG Section 4).
+"""Coarse storage of reference trajectories (formulation_3B.md, Section 5.2; PREREG Section 2).
 
 The fine solution is never stored. Per cycle, `Coarsener.add_cycle` keeps:
   * block averages of the conserved variables over N_z/N_c fine cells (float64, for the gates);

@@ -1,4 +1,4 @@
-"""Design sets: scrambled Sobol points in the pre-registered boxes (PREREG_P3B_draft.md, Section 4).
+"""Design sets: scrambled Sobol points in the pre-registered boxes (PREREG_P3B_draft.md, Section 2).
 
 Each set is drawn from its own seed (the seeds are literals in scripts/design_sets.py). A set of
 `count` points takes the first `count` of 2^m scrambled Sobol points, 2^m >= count, mapped

@@ -1,6 +1,6 @@
 """System A reference cycles: temperature-swing adsorption on the consistent column.
 
-One trajectory is a sequence of cycles at one design point (PREREG_P3B_draft.md, Section 4):
+One trajectory is a sequence of cycles at one design point (PREREG_P3B_draft.md, Section 2):
 adsorption for alpha*t_st at (c_in, T_ads) with the wall at T_ads, then desorption for
 beta*alpha*t_st with the same absolute humidity c_in heated to T_des, wall at T_des. The bed
 starts pre-wetted: c_0 = 1e-4 c_in in equilibrium at T_ads.
