@@ -34,16 +34,18 @@ def _timing(values=None, nz=(2048, 1024)):
     return {"data_cost_decision": {"N_z_A": nz[0], "N_z_B": nz[1]}, "grid_convergence": gc}
 
 
-def _study_level(mod, monkeypatch, tmp_path, timing=None, v1=None):
+def _study_level(mod, monkeypatch, tmp_path, timing=None, v1=None, contingency="missing"):
     """The study-level inputs written to tmp_path and pointed at (passing unless given); None for a missing file."""
     paths = {}
-    for name, doc in (("timing", _timing() if timing is None else timing), ("v1", V1_OK if v1 is None else v1)):
+    for name, doc in (("timing", _timing() if timing is None else timing), ("v1", V1_OK if v1 is None else v1),
+                      ("contingency", contingency)):
         p = tmp_path / f"{name}.json"
         if doc != "missing":
             p.write_text(json.dumps(doc))
         paths[name] = str(p)
     monkeypatch.setattr(mod, "TIMING", paths["timing"])
     monkeypatch.setattr(mod, "V1", paths["v1"])
+    monkeypatch.setattr(mod, "CONTINGENCY", paths["contingency"])
 
 
 def _fake(mod, monkeypatch, bad=(), tmp_path=None):
@@ -172,3 +174,14 @@ def test_the_repositorys_own_records_pass(monkeypatch, tmp_path):
     mod = _crg(monkeypatch)
     for name, value in mod.study_level().items():
         assert value == [], (name, value)
+
+
+def test_grid_convergence_uses_contingency_step_1s_grid(monkeypatch, tmp_path):
+    """Review minor 3: after one halving A's grid is 1024, so its pair (512, 1024) counts (here 0.5: fails)."""
+    mod = _crg(monkeypatch)
+    _fake(mod, monkeypatch)
+    _study_level(mod, monkeypatch, tmp_path, contingency={"steps": [1], "halvings": 1})
+    rec = mod.record(str(_tree(tmp_path)))
+    assert rec["A_MOF-303"] == {"result": "fail", "criterion": "grid_convergence"}
+    _study_level(mod, monkeypatch, tmp_path / "x", contingency={"steps": []})
+    assert mod.record(str(_tree(tmp_path / "x")))["A_MOF-303"] == "pass"
