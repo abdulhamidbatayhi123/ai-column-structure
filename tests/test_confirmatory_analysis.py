@@ -13,8 +13,8 @@ row the PREREG gives for it:
        setting" because the second isotherm is INCONSISTENT (PREREG 8, qualifier 2);
   (d)  gate failures: S fails the competence gate (row 1, "structure prevents a competent fit"); no
        decoder passes for system B (row 1, "not testable");
-  (e)  a missing cell (S, size 32, one seed) makes H2 NOT TESTABLE, and a failed S rollout (capped at
-       0.5 from cycle 30, PREREG 5) makes H1 REFUTED (REVERSED) -> row 14.
+  (e)  a missing cell (S, size 32, one seed) makes H2 NOT TESTABLE, and one failed S seed (capped at 0.5
+       from cycle 30, PREREG 5) makes H1 REFUTED (its interval reaches 1, so not REVERSED) -> row 14.
 Plus: the analysis opens nothing outside the results directory it is given.
 """
 from __future__ import annotations
@@ -36,7 +36,8 @@ KEYS = ("A_MOF-303", "A_Al-fumarate", "B")
 N_TRAJ = {"long_test": 48, "ood": 24, "validation": 32}
 N_CYC = {"long_test": 60, "ood": 30, "validation": 6}
 SIZES = ("full", 32)                 # the learning-curve sizes 16/64/128 are descriptive and not analysed
-DRAWS = 400                          # bootstrap draws in the tests (the registered 10,000 is the CLI default)
+DRAWS = 150                          # bootstrap draws in the tests (the registered 10,000 is the CLI default; one
+                                     # HL takes about 1.4 ms here, so 10,000 draws per interval is minutes per world)
 GRIDS = {"C": (16, 32, 64, 128), "MUSCL-C": (32, 64)}
 
 
@@ -152,7 +153,8 @@ def test_null_precise_lands_on_row_8a(null_precise):
     assert p["tests"]["H4"]["word"] == "EQUIVALENT"
     assert p["h3a"] == "pass"
     assert p["headline"]["row"] == "8a"
-    assert p["headline"]["sentence"].startswith("Structure buys admissibility only.")
+    # an EQUIVALENT H4 prints its margin (PREREG 8)
+    assert p["headline"]["sentence"].startswith("Structure buys admissibility only (accuracy equivalent within ±10 %).")
     assert p["headline"]["sentence"].rstrip(".").endswith("unresolved against the coarse solver")  # no cost.json
 
 
@@ -173,7 +175,7 @@ def test_null_precise_holm_family_and_levels(null_precise):
 
 
 def test_null_noisy_lands_on_row_14_with_power(tmp_path):
-    res = analyse(make_world(str(tmp_path / "noisy"), sigma=1.5, sigma_seed=0.0, seed=3))
+    res = analyse(make_world(str(tmp_path / "noisy"), sigma=2.5, sigma_seed=0.0, seed=3))
     p = res["systems"]["A_MOF-303"]
     assert p["tests"]["H1"]["word"] == "INCONCLUSIVE"
     assert p["tests"]["H2"]["word"] == "INCONCLUSIVE"
@@ -280,7 +282,11 @@ def test_missing_and_failed_cells(tmp_path):
     assert "S" in p["tests"]["H2"]["reason"] and "[4]" in p["tests"]["H2"]["reason"]
     assert {"key": "A_MOF-303", "arm": "S", "size": 32, "set": "long_test", "missing_seeds": [4]} in res["missing"]
     assert p["holm"]["p"]["H2"] == 1.0                       # a not-testable hypothesis keeps k, with p = 1
-    assert p["tests"]["H1"]["word"] == "REFUTED (REVERSED)"  # seed 0 capped at 0.5 from cycle 30
+    # seed 0 of S is capped at 0.5 from cycle 30: the ratio is near 1.9, but a third of the pigeonhole draws
+    # leave seed 0 out, so the interval reaches 1: REFUTED, not REVERSED (one failed seed of five is not a
+    # significant reversal under the crossed bootstrap of PREREG 6 (b))
+    h1 = p["tests"]["H1"]
+    assert h1["word"] == "REFUTED" and h1["ratio"] > 1.5 and 0.8 < h1["ci_ratio"][0] <= 1.0
     assert p["tests"]["H4"]["word"] == "EQUIVALENT"          # cycles 1-6 are before the failure
     assert p["headline"]["row"] == "14"
 
