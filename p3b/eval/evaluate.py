@@ -4,7 +4,8 @@ Per trajectory (and the seed it was trained with): e_k per cycle (physical-field
 on W_k (A) or Q_k (B) with the same quadrature for model and reference, the failure cycle with
 capping at 0.5, the violation counts (water, energy: normalised residual above 10 x the reference
 floor; entropy: production per second below -tau_S), the projected arms' defect flags, and CPU
-time. The floors and tau_S are pilot values (PREREG 10), passed in.
+time; RH_ads (A's design point; R6 item 13) and the balance drift of H3b (balance_drift_50 and the cycle
+used, balance_drift_cycle; R6 item 7, row_drift). The floors and tau_S are pilot values (PREREG 10), passed in.
 """
 from __future__ import annotations
 
@@ -17,9 +18,31 @@ from p3b._paper1 import PAPER1_SHA256
 from p3b.latent.data import layout  # noqa: E402
 from p3b.eval.metrics import apply_failure, cycle_errors, relative_error, release
 from p3b.eval import rollout as ro
-from p3b.eval.violations import FACTOR, normalisers, trapezoid_residuals, violation_counts
+from p3b.eval.violations import FACTOR, cycle_drift, drift_cycle, normalisers, trapezoid_residuals, violation_counts
 from p3b.latent.metrics import field_nrmse
 from p3b.provenance import git_commit
+
+
+def row_drift(res: dict, norm: dict, j: int, ns: int, ds, n_stored: int) -> tuple:
+    """(balance_drift_50, balance_drift_cycle) of trajectory j (R6 item 7): the water residual over the feed water
+    (A) or the energy residual over the energy normaliser (B), summed over the drift cycle (violations.drift_cycle
+    of the stored cycle count: 50, or the H1 cycle of the contingency); the value is None where the residuals do not
+    cover that cycle (a failed arm, a round trip with no step), the cycle None where it is not stored."""
+    c = drift_cycle(n_stored)
+    if c is None:
+        return None, None
+    if ds.system == "A":
+        r, scale = res.get("N"), norm["feed_water"]
+    else:
+        r, scale = res.get("E"), norm["energy_scale"]
+    if r is None or scale.shape[1] < c:
+        return None, c
+    return cycle_drift(r, scale[j, c - 1], ns, c), c
+
+
+def _rh_ads(ds, j):
+    """The trajectory's RH_ads from its design point (system A; None for B), R6 item 13."""
+    return float(ds.meta[j]["point"]["RH_ads"]) if ds.system == "A" else None
 
 
 def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: float, seed: int,
@@ -71,7 +94,9 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
                                     {"feed_water": norm["feed_water"][j, cyc] if A else None,
                                      "energy_scale": norm["energy_scale"][j, cyc]},
                                     floors if A else {**floors, "N": None}, tau_S, dt)
-        rows.append({"trajectory": j, "seed": int(seed), "e": [float(x) for x in e_c],
+        drift, drift_c = row_drift(res or {}, norm, j, ns, ds, ds.X.shape[1])
+        rows.append({"trajectory": j, "seed": int(seed), "RH_ads": _rh_ads(ds, j), "balance_drift_50": drift,
+                     "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                      "eps": [float(x) for x in eps_c], "failed_cycle": failed, "violations": viol,
                      "violations_method": method, "flags": {k: int(v) for k, v in r.flags.items()},
                      "cpu_s": float(r.cpu_s), "e_fields": e_fields, "failure_reason": r.error,
@@ -139,7 +164,9 @@ def evaluate_files(files_by_arm: dict, ds, phys, n_cycles: int, seed: int, floor
                 viol = violation_counts(res, {"feed_water": norm["feed_water"][j, cyc] if A else None,
                                               "energy_scale": norm["energy_scale"][j, cyc]},
                                         floors if A else {**floors, "N": None}, tau_S, dt)
-            rows.append({"arm": arm_name, "trajectory": j, "seed": int(seed), "e": [float(x) for x in e_c],
+            drift, drift_c = row_drift(res, norm, j, ns, ds, ds.X.shape[1])
+            rows.append({"arm": arm_name, "trajectory": j, "seed": int(seed), "RH_ads": _rh_ads(ds, j),
+                         "balance_drift_50": drift, "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                          "eps": [float(x) for x in eps_c], "failed_cycle": failed,
                          "violations": viol, "violations_method": "trapezoid on own snapshots",
                          "violations_intervals": n_int,
