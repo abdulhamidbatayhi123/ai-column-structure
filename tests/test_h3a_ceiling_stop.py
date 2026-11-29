@@ -39,7 +39,8 @@ def test_derive_stops_the_ladder_at_the_ceiling(tmp_path, monkeypatch):
     import json
     monkeypatch.setattr(records, "expected_projected_arms", lambda key: ["S"])
     row = {"arm": "S", "set": "validation", "seed": 0, "trajectory": 0, "n_intervals": 100,
-           "flags": {"any_defect": 50}, "ladder": {"fixes": []}}
+           "flags": {"any_defect": 50}, "ladder": {"fixes": []},
+           "violations": {"N": 0, "E": 0, "S": 0}, "balance_violation_intervals": 0, "failed_cycle": None}
     (tmp_path / "c.json").write_text(json.dumps({"meta": {"system": "A", "material": "MOF-303"}, "rows": [row]}))
     assert records.derive_h3a(str(tmp_path), "A_MOF-303", 0.01, [])["record"] == "pending"
     d = records.derive_h3a(str(tmp_path), "A_MOF-303", 0.01, [], ceiling_ok=False)

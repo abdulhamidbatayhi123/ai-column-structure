@@ -7,7 +7,7 @@ import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 KEYS = {"lr", "iterations", "iterations_ulong", "h_steps", "thresholds", "K", "sds", "css", "decoder_gate_pilot",
-        "positive_control", "script_sha256", "inputs_sha256"}
+        "positive_control", "script_sha256", "inputs_sha256", "h_failed", "K_failed"}       # R7
 
 
 def _load():

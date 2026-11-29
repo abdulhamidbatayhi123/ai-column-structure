@@ -29,7 +29,9 @@ def _write(d: Path, rates: dict, fixes=(), n_int=1000):
             for j in range(2):
                 k = int(round(rates.get((arm, set_name, j), 0.0) * n_int))
                 rows.append({"arm": arm, "set": set_name, "seed": 0, "trajectory": j, "flags": {"any_defect": k},
-                             "n_intervals": n_int, "ladder": {"fixes": list(fixes)}})
+                             "n_intervals": n_int, "ladder": {"fixes": list(fixes)},
+                             "violations": {"N": 0, "E": 0, "S": 0}, "balance_violation_intervals": 0,
+                             "failed_cycle": None})
         meta = {"arm": base, "system": "A", "material": "MOF-303", "size": "full", "seed": 0}
         (d / f"{base}_{arm.replace('+', 'p')}_{len(fixes)}.json").write_text(json.dumps({"meta": meta, "rows": rows}))
 
@@ -44,15 +46,16 @@ def test_no_defect_is_pass(tmp_path):
     _write(tmp_path, {})
     rec = derive_h3a(str(tmp_path), KEY, defect_bound=1e-3, fixes=[])
     assert rec["record"] == "pass" and rec["fixes"] == []
-    assert rec["evidence"]["max_rate"] == 0.0 and rec["evidence"]["defect_bound"] == 1e-3
+    assert rec["evidence"]["max_share"]["defect"] == 0.0 and rec["evidence"]["defect_bound"] == 1e-3
 
 
 def test_a_defect_with_a_fix_left_is_pending_with_the_next_fix(tmp_path):
     _write(tmp_path, {("S-M", "long_validation", 1): 0.002})
     rec = derive_h3a(str(tmp_path), KEY, defect_bound=1e-3, fixes=[])
     assert rec["record"] == "pending" and rec["fixes"] == ["halve h"]
-    assert rec["evidence"]["worst"] == {"arm": "S-M", "set": "long_validation", "seed": 0, "trajectory": 1,
-                                        "rate": 0.002}
+    assert rec["evidence"]["worst"]["defect"] == {"arm": "S-M", "set": "long_validation", "seed": 0,
+                                                  "trajectory": 1, "share": 0.002}
+    assert rec["evidence"]["failed"] == ["defect"]
 
 
 def test_a_defect_after_the_whole_ladder_is_final(tmp_path):
@@ -63,9 +66,9 @@ def test_a_defect_after_the_whole_ladder_is_final(tmp_path):
 def test_only_rows_under_the_current_fixes_count(tmp_path):
     _write(tmp_path, {("S", "validation", 0): 0.5}, fixes=())               # before the fix: a defect
     _write(tmp_path, {}, fixes=("halve h",))                               # under it: clean
-    assert derive_h3a(str(tmp_path), KEY, 1e-3, ["halve h"]) == {
-        "record": "pass", "fixes": ["halve h"],
-        "evidence": {"defect_bound": 1e-3, "max_rate": 0.0, "worst": None, "n_rows": 24}}
+    rec = derive_h3a(str(tmp_path), KEY, 1e-3, ["halve h"])
+    assert rec["record"] == "pass" and rec["fixes"] == ["halve h"] and rec["evidence"]["n_rows"] == 24
+    assert rec["evidence"]["max_share"] == {"defect": 0.0, "entropy": 0.0, "balance": 0.0}
 
 
 def test_a_missing_arm_cannot_be_derived(tmp_path):
