@@ -37,6 +37,9 @@ def test_cycle_drift_sums_the_cycles_intervals_and_normalises():
     ns = 4
     r = torch.arange(12, dtype=torch.float64)       # 3 cycles x 4 intervals
     assert cycle_drift(r, 2.0, ns, 2) == pytest.approx((4 + 5 + 6 + 7) / 2.0)
+    mixed = torch.tensor([1.0, -2.0, 3.0, -4.0], dtype=torch.float64)
+    assert cycle_drift(mixed, 2.0, ns, 1) == pytest.approx(10 / 2.0)                    # R6 item 21: |r| summed
+    assert cycle_drift(mixed, 2.0, ns, 1, absolute=False) == pytest.approx(-2 / 2.0)    # the signed sum
     assert cycle_drift(r[:11], 2.0, ns, 3) is None  # the cycle's last interval is missing
     bad = r.clone()
     bad[5] = float("nan")
@@ -55,13 +58,14 @@ def test_row_drift_uses_water_for_a_and_energy_for_b(monkeypatch):
     res = {"N": torch.ones(60 * ns, dtype=torch.float64), "E": 2 * torch.ones(60 * ns, dtype=torch.float64)}
     norm = {"feed_water": torch.full((1, 60), 8.0, dtype=torch.float64),
             "energy_scale": torch.full((1, 60), 16.0, dtype=torch.float64)}
-    v, c = ev.row_drift(res, {"feed_water": norm["feed_water"], "energy_scale": norm["energy_scale"]},
-                        0, ns, _DS("A"), 60)
-    assert (v, c) == (pytest.approx(4 / 8.0), 50)
-    v, c = ev.row_drift({"E": res["E"]}, {"energy_scale": norm["energy_scale"]}, 0, ns, _DS("B"), 60)
-    assert (v, c) == (pytest.approx(8 / 16.0), 50)
-    assert ev.row_drift({"E": res["E"]}, norm, 0, ns, _DS("B"), 6) == (None, None)
-    assert ev.row_drift({}, norm, 0, ns, _DS("A"), 60) == (None, 50)
+    res["N"][49 * ns] = -1.0                                         # one negative step in cycle 50
+    v, s, c = ev.row_drift(res, {"feed_water": norm["feed_water"], "energy_scale": norm["energy_scale"]},
+                           0, ns, _DS("A"), 60)
+    assert (v, s, c) == (pytest.approx(4 / 8.0), pytest.approx(2 / 8.0), 50)
+    v, s, c = ev.row_drift({"E": res["E"]}, {"energy_scale": norm["energy_scale"]}, 0, ns, _DS("B"), 60)
+    assert (v, s, c) == (pytest.approx(8 / 16.0), pytest.approx(8 / 16.0), 50)
+    assert ev.row_drift({"E": res["E"]}, norm, 0, ns, _DS("B"), 6) == (None, None, None)
+    assert ev.row_drift({}, norm, 0, ns, _DS("A"), 60) == (None, None, 50)
 
 
 @pytest.fixture(scope="module")
@@ -88,14 +92,17 @@ def test_solver_rows_carry_rh_ads_and_the_drift(long2, monkeypatch):
     from p3b.materials import step_rh
     assert rows[0]["RH_step"] == pytest.approx(step_rh("MOF-303", POINT_A["T_ads"]), rel=1e-12)
     assert rows[0]["balance_drift_50"] is None and rows[0]["balance_drift_cycle"] is None   # 2 stored cycles
+    assert rows[0]["balance_drift_50_signed"] is None
     monkeypatch.setattr(ev, "drift_cycle", lambda n: 1)
     row = ev.evaluate_files({"C@8": [f]}, ds, phys, 2, 0)[0]
     ns = ds.X.shape[2]
     X = ds.X[0, :2].reshape(-1, ds.X.shape[-1])
     r = trapezoid_residuals(X, ds.raw_inputs[0, :2].reshape(X.shape[0], -1), ds.t[0, :2].reshape(-1), phys, "A",
                             ds.n_cells)
-    want = float(r["N"][:ns].sum() / normalisers(ds)["feed_water"][0, 0])
+    feed = normalisers(ds)["feed_water"][0, 0]
+    want = float(r["N"][:ns].abs().sum() / feed)                     # R6 item 21: absolute per-step residuals
     assert row["balance_drift_cycle"] == 1 and row["balance_drift_50"] == pytest.approx(want, rel=1e-12)
+    assert row["balance_drift_50_signed"] == pytest.approx(float(r["N"][:ns].sum() / feed), rel=1e-12)
 
 
 def test_latent_rows_carry_rh_ads_and_the_drift(long2, tmp_path, monkeypatch):
@@ -108,3 +115,4 @@ def test_latent_rows_carry_rh_ads_and_the_drift(long2, tmp_path, monkeypatch):
     rows = json.loads(out.read_text())["rows"]
     assert rows and all(r["RH_ads"] == pytest.approx(0.45) and r["RH_step"] > 0 for r in rows)
     assert all(r["balance_drift_cycle"] == 1 and isinstance(r["balance_drift_50"], float) for r in rows)
+    assert all(r["balance_drift_50"] >= abs(r["balance_drift_50_signed"]) for r in rows)
