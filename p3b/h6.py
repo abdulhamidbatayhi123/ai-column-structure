@@ -64,8 +64,9 @@ CHOICES = [
     "productivity (L445): W_CSS / (t_A + t_D), with t_A = alpha t_st and t_D = beta alpha t_st (L150-151) from the "
     "design's schedule (p3b.simulate_a.cycle_schedule), the same for arm and reference; units mol m^-2 s^-1",
     "argmax: the first design in grid order among the largest finite predicted productivities; designs whose "
-    "prediction is non-finite (a failed rollout or solve) are skipped; an arm with no finite design has no optimum "
-    "and no regret (None, listed), never an imputed value",
+    "prediction is non-finite (a failed rollout or solve) are skipped; an arm whose search ran and found no finite "
+    "design has no optimum and the maximal regret 1 (flagged no_finite_design; the author's decision M7 of the R6 "
+    "review); a failed reference run at an existing optimum has no regret (None, NOT TESTABLE in the analysis)",
     "Sobol (L447-448 'a 20-point Sobol design per scenario'): scipy.stats.qmc.Sobol(d=3, scramble=True, "
     "seed=310200 + scenario index), the first 20 of 32 points mapped onto the same box (the convention of "
     "p3b.design.make_set); one design per scenario",
@@ -355,6 +356,8 @@ def benchmark_scenario(scenario: dict, optima: dict, reference, n_cycles: int, m
                 sr = searches[arm][int(seed)]
                 info.update(grid_index=sr.get("argmax"), pred_productivity=sr.get("pred_productivity"),
                             n_failed=sr.get("n_failed"))
+            if d is None and searches and arm in searches and int(seed) in searches[arm]:
+                info["no_finite_design"] = True                   # the search ran; every design failed (M7)
             if d is not None:
                 r = ref(d)
                 info.update(ref_productivity=r["ref_productivity"], ref_W_css=r["ref_W_css"], css_cycle=r["css_cycle"])
@@ -362,8 +365,8 @@ def benchmark_scenario(scenario: dict, optima: dict, reference, n_cycles: int, m
             opt_rec.setdefault(arm, {})[s] = info
     vals = [(b["ref_productivity"], i) for i, b in enumerate(bm) if b["ref_productivity"] is not None]
     best, bi = max(vals) if vals else (None, None)
-    reg = {arm: {s: regret(info.get("ref_productivity"), best) for s, info in seeds.items()}
-           for arm, seeds in opt_rec.items()}
+    reg = {arm: {s: (1.0 if info.get("no_finite_design") else regret(info.get("ref_productivity"), best))
+                 for s, info in seeds.items()} for arm, seeds in opt_rec.items()}
     src = None if bi is None else (f"sobol {bm[bi]['sobol_index']}" if bm[bi]["source"] == "sobol"
                                    else f"{bm[bi]['arm']} seed {bm[bi]['seed']}")
     return {"index": int(scenario.get("index", 0)), "point": {k: float(scenario[k]) for k in SCENARIO_KEYS},
@@ -478,7 +481,8 @@ def write_regret(path: str, records: list, meta: dict | None = None) -> str:
          "scenarios": [{"index", "point", "regret": {arm: {seed: r}}, "best", "best_source", "benchmark",
                         "optima", "n_cycles", "missing", "reference_runs"}, ...],
          "meta": {...}}
-    A regret that does not exist (no optimum, a failed reference run, a missing search) is null."""
+    An arm-seed whose search found no finite design has regret 1 (M7); a regret that does not exist (a failed
+    reference run, a missing search) is null."""
     recs = sorted(records, key=lambda r: int(r["index"]))
     idx = [int(r["index"]) for r in recs]
     if len(set(idx)) != len(idx):

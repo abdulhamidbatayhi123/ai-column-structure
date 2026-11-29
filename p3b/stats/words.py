@@ -158,21 +158,27 @@ def compose_headline(row: str, carrying: list, h1: str, h2: str, attribution: li
     """The printed headline (PREREG Section 8): the row's text with [H] filled; "+ no [stability |
     data efficiency]" and "(REVERSED)" for the other hypothesis; an EQUIVALENT H4's margin; then the
     qualifiers in order: attribution, consistency words (a SUPPORTED hypothesis INCONSISTENT on the
-    second isotherm or on system B is demoted: "pays" -> "helps in one setting", naming where it
-    holds), and the coarse-solver statement. consistency: {H: (word second isotherm, word system B)}.
+    second isotherm or on system B is demoted, per hypothesis: "Structure pays in [kept]; helps in one setting
+    in [demoted] (<each> holds in ...)", or "helps in one setting in [H] (...)" when all are demoted), and the
+    coarse-solver statement. consistency: {H: (word second isotherm, word system B)}.
     qualifiers=False returns the row's text alone (the replication's and B's descriptive rows, R6 item 15)."""
     text = dict((lab, t) for lab, _, t in ROWS)[row]
     words = {"H1": h1, "H2": h2}
     demoted = [h for h in carrying if words[h] == "SUPPORTED" and "INCONSISTENT" in consistency.get(h, ())]
-    if demoted and "pays" in text:
-        text = text.replace("pays", "helps in one setting")
+    if demoted and "pays in [H]" in text:
+        # per hypothesis (review minor 7): the kept ones still "pay", the demoted ones "help in one setting",
+        # each named with where it holds
+        kept = [h for h in carrying if h not in demoted]
         where = []
         for h in demoted:
             r, b = consistency[h]
             places = ["system A (MOF-303)"] + (["the second isotherm"] if r != "INCONSISTENT" else []) \
                 + (["system B"] if b != "INCONSISTENT" else [])
             where.append(f"{SHORT[h]} holds in {', '.join(places)}")
-        text = text.rstrip(".") + " (" + "; ".join(where) + ")."
+        phrase = "helps in one setting in " + " and ".join(NAMES[h] for h in demoted) + " (" + "; ".join(where) + ")"
+        if kept:
+            phrase = "pays in " + " and ".join(NAMES[h] for h in kept) + "; " + phrase
+        text = text.replace("pays in [H]", phrase)
     text = text.replace("[H]", " and ".join(NAMES[h] for h in carrying))
     for h in carrying:
         other = "H2" if h == "H1" else "H1"
@@ -206,9 +212,10 @@ H3B_RHO = 0.3   # R6 item 7: the role 0.8 plays for a ratio
 
 
 def h3b_word(p: float, rho: float, ci, alpha: float = 0.05, threshold: float = H3B_RHO) -> str:
-    """H3b's words for Spearman's rho (R6 item 7): SUPPORTED if p <= alpha and rho >= 0.3; SMALL if p <= alpha
-    and rho < 0.3; REFUTED if the 90 % interval lies entirely below 0.3; INCONCLUSIVE otherwise."""
-    if p <= alpha:
+    """H3b's words for Spearman's rho (R6 item 7, with the review's M4): SUPPORTED if p <= alpha, the 90 %
+    interval's lower bound > 0 and rho >= 0.3; SMALL if p <= alpha, lower bound > 0 and rho < 0.3 (conditions
+    (a) and (b) as for H1); REFUTED if the 90 % interval lies entirely below 0.3; INCONCLUSIVE otherwise."""
+    if p <= alpha and ci[0] > 0:
         return "SUPPORTED" if rho >= threshold else "SMALL"
     if ci[1] < threshold:
         return REFUTED

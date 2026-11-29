@@ -79,13 +79,24 @@ def pigeonhole_bootstrap(values, stat, draws: int = 10_000, seed: int = 0) -> np
 
 
 def tost(x, margin: float, alpha: float) -> dict:
-    """Equivalence of the mean log ratio to 0 within +-margin by two one-sided paired t-tests."""
+    """Equivalence of the mean log ratio to 0 within +-margin by two one-sided paired t-tests. Guards: fewer
+    than two values raise ValueError (no variance estimate); identical values (se = 0) decide each one-sided
+    test by the sign of the mean against the margin (p = 0 when the mean lies strictly inside, 1 otherwise),
+    with a zero-width interval."""
     x = np.asarray(x, dtype=float)
     n = x.size
+    if n < 2:
+        raise ValueError("TOST needs at least two values")
     m, se = x.mean(), x.std(ddof=1) / np.sqrt(n)
-    p_lower = 1.0 - st.t.cdf((m + margin) / se, n - 1)      # H0: mean <= -margin
-    p_upper = st.t.cdf((m - margin) / se, n - 1)            # H0: mean >= +margin
-    half = st.t.ppf(1 - alpha, n - 1) * se
+    if np.all(x == x[0]):                   # identical values: se = 0 (the computed std can be ~1e-18 from rounding)
+        m, se = float(x[0]), 0.0
+        p_lower = 0.0 if m > -margin else 1.0                 # H0: mean <= -margin
+        p_upper = 0.0 if m < margin else 1.0                  # H0: mean >= +margin
+        half = 0.0
+    else:
+        p_lower = 1.0 - st.t.cdf((m + margin) / se, n - 1)      # H0: mean <= -margin
+        p_upper = st.t.cdf((m - margin) / se, n - 1)            # H0: mean >= +margin
+        half = st.t.ppf(1 - alpha, n - 1) * se
     p = float(max(p_lower, p_upper))
     return {"equivalent": bool(p <= alpha), "p": p,                       # p <= level (PREREG 6, R6 item 1)
             "interval": (float(m - half), float(m + half)), "mean": float(m)}

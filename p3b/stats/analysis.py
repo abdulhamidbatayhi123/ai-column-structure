@@ -1,5 +1,6 @@
 """The confirmatory analysis of Paper 3B, end to end (PREREG_P3B_draft.md Sections 5 to 8, and the analysis
-specification of Section 6, pre-freeze revision R6, items 1 to 18).
+specification of Section 6, pre-freeze revision R6, items 1 to 21, with the author's decisions on
+the R6 review).
 
 `analyse(results_dir)` reads only files under `results_dir` and returns, per system and material
 ("A_MOF-303" primary, "A_Al-fumarate" replication, "B"): the gates of Section 5, H3a, every test of
@@ -15,15 +16,16 @@ Inputs under `results_dir` (any depth for the per-cell files, top level for the 
   over cycle 50; the signed sum balance_drift_50_signed is not read); "RH_ads" and "RH_step" (the step RH at the
   trajectory's T_ads, p3b.materials.step_rh) on the replication's long-test rows (items 13 and 21). Written by
   p3b.eval.evaluate;
-- required: decoder_choice.json (scripts/decoder_choice.py); h3a_gate.json ({key: "pass" | "defect" |
-  {"record": "pass" | "defect", "fixes": [...]}}, item 6); reference_gate.json ({key: "pass" |
+- required: decoder_choice.json (scripts/decoder_choice.py); h3a_gate.json ({key: "pass" | {"record": "defect",
+  "fixes": the whole ladder ["halve h", "discrete-gradient integrator", "kappa x 10"]}}, item 6 and review M2;
+  anything else is an input error); reference_gate.json ({key: "pass" |
   {"result": "fail", "criterion": str}}, item 5);
 - optional, each test needing a missing one is NOT TESTABLE and the file is listed (item 9): power.json
   (scripts/power_sim.py: H4's margin m and each rule's power); decoder_gate_ood.json ({key: gate dict of
   p3b.latent.autoencoder.decoder_gate, or a list of them, one per study autoencoder}, item 8);
   h6_regret.json ({"regret": {arm: {seed: [regret per scenario]}}}, item 12); contingency.json
   ({"steps": [the Section 2 contingency steps applied]}, item 14); cost.json ({key: {arm: batched
-  throughput}}, item 11; without it the statement is "unresolved against the coarse solver").
+  throughput}}, item 11; without it the statement is "unresolved against the coarse solver", and it is listed).
 Writers: h3a_gate.json, contingency.json, decoder_gate_ood.json and cost.json (with cost_latency.json, not read)
 by p3b.records and scripts/records.py; reference_gate.json by scripts/check_reference_gate.py --record (every
 criterion of 5.3, item 20); h6_regret.json by p3b.h6.write_regret (kaggle/h6_chunk.py --collect; null regrets are
@@ -41,6 +43,7 @@ import os
 import numpy as np
 
 from p3b.pilot.rules import pilot_key
+from p3b.records import H3A_LADDER
 from p3b.stats import words as W
 from p3b.stats.tests import hodges_lehmann, holm, pigeonhole_bootstrap, signed_rank, tost
 
@@ -64,7 +67,8 @@ STATS = {"H1": ("long_test", "full", "eps", "H1"),
          "H2": ("long_test", 32, "e", (1, 6)),
          "H4": ("long_test", "full", "e", (1, 6)),
          "H5": ("ood", "full", "eps", 20),
-         "e_50": ("long_test", "full", "e", "H1")}
+         "e_50": ("long_test", "full", "e", "H1"),
+         "competence": ("validation", "full", "e", (1, 6))}
 STAT_NAME = {"H1": "eps_50", "H2": "mean e_1..6 (size 32)", "H4": "mean e_1..6", "H5": "eps_20",
              "e_50": "e_50"}
 
@@ -101,15 +105,17 @@ R6_ITEMS = [{"item": i, "choice": t} for i, t in FORMER]
 OPEN = [
     "Item 13: below = RH_ads < 1.2 RH_step, above = RH_ads >= 1.2 RH_step (RH_step from the rows, item 21); "
     "each stratum reports exp(HL) with its 90 % pigeonhole interval, descriptively.",
-    "Item 11: 'S not shown superior to that X' is read as S not superior to X in either metric (the stricter "
-    "condition on the printed claim).",
+    "Item 11: superiority is log(S/X) < -log 1.10 (review M5); 'S not shown superior to that X' is read as S not "
+    "superior to X in either metric (the stricter condition on the printed claim).",
     "Item 9: power.json missing makes H4 NOT TESTABLE (its margin m is unknown; p = 1 in Holm). The required "
     "gate files (decoder_choice, h3a_gate, reference_gate) still stop the analysis when absent: no system can be "
     "gated without them.",
-    "Item 4/5: a competence gate with no validation rows for U or S is printed as a gate failure 'competence "
-    "gate not computable' (no registered words).",
-    "Item 7: H3b's error is U's own eps_50, seed-averaged per trajectory, as the drift; rho >= 0.3 inclusive; "
-    "the 90 % interval is the percentile interval of 10,000 trajectory resamples (numpy default_rng(0)).",
+    "Item 4/5: a competence gate missing any expected seed or trajectory of U or S (expected_cells) is printed as "
+    "a gate failure 'competence gate not computable' (no registered words), with the missing cells listed.",
+    "Item 7: H3b's error is U's own eps_50, seed-averaged per trajectory, as the drift; a failed U trajectory "
+    "(drift None or non-finite, or a rollout failed by cycle 50) has drift +inf (review M3), so its seed average is "
+    "+inf; rho >= 0.3 inclusive; SUPPORTED and SMALL need the 90 % interval's lower bound > 0 (review M4); the "
+    "interval is the percentile interval of 10,000 trajectory resamples (numpy default_rng(0)).",
     "Item 8: with several study autoencoders per key in decoder_gate_ood.json, the check passes only if every "
     "one passes (5.1 'all seeds'); H5's word is still printed, with interpretable false and the note.",
     "Item 14: without contingency.json the file is listed as missing and the steps are inferred from the stored "
@@ -232,9 +238,11 @@ class _Data:
             ok_n = n == n_exp or (key == REPL and set_name == "long_test" and n == REPL_CUT)
             if self.steps is not None and key == REPL and set_name == "long_test":
                 want_n = REPL_CUT if 4 in self.steps else n_exp
-                if n != want_n:
+                if n != want_n:                                   # review minor 4: NOT TESTABLE, and an error
                     self.error(f"contingency.json (steps {self.steps}) expects {want_n} replication long-test "
                                f"trajectories; {arm} seed {s} stores {n}")
+                    raise NotTestable(f"{arm} ({size}, {set_name}) seed {s}: {n} trajectories, contingency.json "
+                                      f"(steps {self.steps}) expects {want_n}")
             if not ok_n or set(trajs) != set(range(n)):
                 entry = {"key": key, "arm": arm, "size": size, "set": set_name, "seed": s,
                          "trajectories_present": n, "expected": n_exp}
@@ -265,8 +273,9 @@ class _Data:
             design = di
         return list(want), np.asarray(cols, float).T, design
 
-    def field(self, key, arm, size, set_name, name):
-        """{seed: [row[name] per trajectory]} of an optional row field; NotTestable if a row lacks it."""
+    def field(self, key, arm, size, set_name, name, none=None):
+        """{seed: [row[name] per trajectory]} of an optional row field; NotTestable if a row lacks the key. A
+        value None is kept as None when none is None, else replaced by `none`."""
         want = self.expected[(key, size, arm)]
         got = self.rows.get((key, size, arm, set_name), {})
         out = {}
@@ -274,10 +283,17 @@ class _Data:
             if s not in got:
                 raise NotTestable(f"{arm} ({size}, {set_name}): seed {s} missing")
             rows = [got[s][t] for t in sorted(got[s])]
-            if any(name not in r or r[name] is None for r in rows):
+            if any(name not in r for r in rows):
                 raise NotTestable(f"{arm} ({size}, {set_name}) seed {s}: rows without {name}")
-            out[s] = [float(r[name]) for r in rows]
+            if none is None and any(r[name] is None for r in rows):
+                raise NotTestable(f"{arm} ({size}, {set_name}) seed {s}: {name} is null")
+            out[s] = [float(none) if r[name] is None else float(r[name]) for r in rows]
         return out
+
+    def rows_of(self, key, arm, size, set_name):
+        """{seed: [row per trajectory]} as stored."""
+        got = self.rows.get((key, size, arm, set_name), {})
+        return {s: [got[s][t] for t in sorted(got[s])] for s in got}
 
     def log_ratio(self, key, arm, against, stat):
         """(seeds, values (n_traj, n_seed)) of log(err_arm / err_against), per seed index; a
@@ -338,6 +354,25 @@ def _directional(st, alpha_h, a_holds, family, seeds, stat, arm, against):
             "n_traj": int(st["values"].shape[0]), "seeds": seeds, "variance": _variance(st["values"])}
 
 
+def _tost(x, margin, alpha):
+    """p3b.stats.tests.tost, with fewer than two trajectories NOT TESTABLE (review minor 6)."""
+    if len(x) < 2:
+        raise NotTestable("TOST needs at least two trajectories")
+    return tost(x, margin=margin, alpha=alpha)
+
+
+def _h3a_record(value, key):
+    """(record, fixes) of a final H3a record (item 6, review M2): the bare string "pass", or {"record":
+    "defect", "fixes": the whole ladder in order}; anything else raises ValueError (an input error)."""
+    if value == "pass":
+        return "pass", []
+    if isinstance(value, dict) and value.get("record") == "defect" and \
+            tuple(value.get("fixes") or ()) == tuple(H3A_LADDER):
+        return "defect", list(value["fixes"])
+    raise ValueError(f"h3a_gate.json: {key} is {value!r}; a final record is 'pass' or "
+                     f"{{'record': 'defect', 'fixes': {list(H3A_LADDER)}}}")
+
+
 def _not_testable(reason, **kw):
     return {"word": "NOT TESTABLE", "reason": reason, **kw}
 
@@ -379,15 +414,19 @@ def _gates(data, key):
     if dec.get("not_testable"):
         outcomes.append("not testable")
     comp = {}
-    for arm in ("U", "S"):
-        rows = data.rows.get((key, "full", arm, "validation"), {})
-        vals = [float(np.mean(r["e"][:6])) for s in rows.values() for r in s.values()]
-        comp[arm] = {"mean_e_1_6": float(np.mean(vals)) if vals else None, "seeds": sorted(rows),
-                     "passed": (float(np.mean(vals)) <= COMPETENCE) if vals else None}
+    for arm in ("U", "S"):                     # every expected seed and trajectory (review minor 2)
+        try:
+            if (key, "full", arm) not in data.expected:
+                raise NotTestable(f"{arm} has no full-data cells in the design")
+            seeds, e, _ = data.matrix(key, arm, "competence")
+            mean = float(e.mean())
+            comp[arm] = {"mean_e_1_6": mean, "seeds": seeds, "passed": mean <= COMPETENCE}
+        except NotTestable as err:
+            comp[arm] = {"mean_e_1_6": None, "seeds": None, "passed": None, "reason": str(err)}
     u_ok, s_ok = comp["U"]["passed"], comp["S"]["passed"]
     if u_ok is None or s_ok is None:
-        comp["outcome"] = "competence gate not computable: no validation rows for " + \
-            ", ".join(a for a in ("U", "S") if comp[a]["passed"] is None)
+        comp["outcome"] = "competence gate not computable: " + \
+            "; ".join(comp[a]["reason"] for a in ("U", "S") if comp[a]["passed"] is None)
     elif not u_ok and not s_ok:
         comp["outcome"] = "two incompetent models"
     elif not u_ok:
@@ -431,7 +470,7 @@ def _h4(data, key, m, demoted, alpha_h=None, a_holds=None, pre=None):
     else:
         seeds, v, x = pre
     log_m = math.log(m) if not demoted else math.log(1.20)
-    t90 = tost(x, margin=log_m, alpha=ALPHA)
+    t90 = _tost(x, log_m, ALPHA)
     eq = bool(a_holds) if a_holds is not None else t90["p"] <= ALPHA
     word = W.h4_word(eq and not demoted, t90["interval"], log_m, demoted=demoted)
     return {"arm": "S", "against": "U", "statistic": STAT_NAME["H4"], "set": "long_test", "size": "full",
@@ -449,8 +488,11 @@ def _attribution_for(data, key, stat, m, demoted, draws):
     eq = None
     suf = res["S vs U+F"]
     if suf is not None and "_x" in suf and not demoted and m is not None:
-        t = tost(suf["_x"], margin=math.log(m), alpha=ALPHA)
-        eq = {"p": t["p"], "equivalent": bool(t["p"] <= ALPHA), "ci90_log": list(t["interval"]), "margin": m}
+        try:
+            t = _tost(suf["_x"], math.log(m), ALPHA)
+            eq = {"p": t["p"], "equivalent": bool(t["p"] <= ALPHA), "ci90_log": list(t["interval"]), "margin": m}
+        except NotTestable as e:
+            eq = {"word": "NOT TESTABLE", "reason": str(e), "equivalent": False}
     res["S vs U+F TOST"] = eq
     s_beats = {x: bool(res[f"S vs {x}"] and res[f"S vs {x}"]["beats"]) for x in ("U+F", "U+F+proj", "S-L")}
     uf = bool(res["U+F vs U"] and res["U+F vs U"]["beats"])
@@ -464,6 +506,8 @@ def _attribution_for(data, key, stat, m, demoted, draws):
 def _coarse(data, key, draws):
     comps = [c for c in C_GRIDS + ("C+L",) if data.has(key, "full", c)]
     out = {"comparators": comps, "margin": COARSE_MARGIN, "alpha": ALPHA, "tests": {}}
+    if "cost.json" not in data.files:
+        data.miss_file("cost.json")                                   # review minor 1
     cost = (data.files.get("cost.json") or {}).get(key, {})
     sup, non = {}, {}
     for metric in ("H1", "e_50"):
@@ -476,7 +520,7 @@ def _coarse(data, key, draws):
                 p_sup[c], p_non[c] = 1.0, 1.0
                 continue
             x = v.mean(axis=1)
-            p_sup[c] = signed_rank(x, "less")[0]                                  # log(S/X) < 0
+            p_sup[c] = signed_rank(x + math.log(COARSE_MARGIN), "less")[0]        # log(S/X) < -log 1.10 (M5)
             p_non[c] = signed_rank(-x - math.log(COARSE_MARGIN), "less")[0]       # log(X/S) < log 1.10
             out["tests"][f"{metric} {c}"] = {"p_superior": p_sup[c], "p_noninferior": p_non[c],
                                              "hl_log_S_over_X": float(hodges_lehmann(x))}
@@ -553,8 +597,17 @@ def _h6(data, draws):
     if f is None:
         data.miss_file("h6_regret.json")
         return _not_testable("no h6_regret.json in the results directory")
-    reg = f["regret"]
+    reg = {a: {s: list(v) for s, v in seeds_.items()} for a, seeds_ in f["regret"].items()}
     seeds = sorted(set(reg["S"]) & set(reg["U"]), key=int)
+    scen = {int(r.get("index", i)): r for i, r in enumerate(f.get("scenarios") or [])}
+    no_design = []
+    for a in ("S", "U"):                       # review M7: a search with no finite design has regret 1
+        for s in seeds:
+            for i, x in enumerate(reg[a][s]):
+                info = ((scen.get(i) or {}).get("optima") or {}).get(a, {}).get(str(s)) or {}
+                if x is None and info.get("no_finite_design"):
+                    reg[a][s][i] = 1.0
+                    no_design.append({"arm": a, "seed": int(s), "scenario": i})
     nulls = [{"arm": a, "seed": int(s), "scenario": i} for a in ("S", "U") for s in seeds
              for i, x in enumerate(reg[a][s]) if x is None]
     if nulls:                                                        # R6 item 9: never dropped silently
@@ -566,7 +619,7 @@ def _h6(data, draws):
     r.update(statistic="(r_S + 0.01) / (r_U + 0.01)", set="design scenarios", size="full",
              n_units=int(v.shape[0]), ties=int(st["n_zeros"]),
              expectation="expected INCONCLUSIVE with 8 scenarios (smallest one-sided p 1/256)",
-             other_arms={a: reg[a] for a in reg if a not in ("S", "U")})
+             other_arms={a: reg[a] for a in reg if a not in ("S", "U")}, no_finite_design=no_design)
     r.pop("n_traj", None)
     return r
 
@@ -577,10 +630,18 @@ def _h3b(data, key, n_perm):
     percentile interval over n_perm trajectory resamples (seed 0); words.h3b_word."""
     from scipy import stats as sst
     try:
-        drift = data.field(key, "U", "full", "long_test", "balance_drift_50")
+        drift = data.field(key, "U", "full", "long_test", "balance_drift_50", none=math.inf)
         seeds, err, _ = data.matrix(key, "U", "H1")
     except NotTestable as e:
         return _not_testable(str(e) + " (U's long-test rows must carry balance_drift_50)")
+    rows = data.rows_of(key, "U", "full", "long_test")
+    for s in seeds:                            # review M3: a failed U trajectory gets drift +inf (largest rank)
+        n_cyc = len(rows[s][0]["eps"]) if rows[s] else 60
+        h1c = H1_CYCLE.get(n_cyc, 50)
+        for t, r in enumerate(rows[s]):
+            fc = r.get("failed_cycle")
+            if not math.isfinite(drift[s][t]) or (fc is not None and int(fc) <= h1c):
+                drift[s][t] = math.inf
     d = np.mean([drift[s] for s in seeds], axis=0)
     y = err.mean(axis=1)
     if len(d) != len(y):
@@ -595,6 +656,7 @@ def _h3b(data, key, n_perm):
     return {"arm": "U", "statistic": "Spearman rho (balance_drift_50, eps_50)", "set": "long_test", "size": "full",
             "rho": float(rho), "p": float(p), "alternative": "greater", "n_perm": int(n_perm), "ci_level": 0.9,
             "ci": [lo, hi], "n_traj": int(len(d)), "seeds": seeds, "word": W.h3b_word(p, rho, (lo, hi)),
+            "n_infinite_drift": int(np.sum(np.isinf(d))),
             "description": "an association"}
 
 
@@ -627,13 +689,7 @@ def _strata(data, key, draws):
 
 def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
     out = {"gates": _gates(data, key), "tests": {}}
-    h3a = data.files["h3a_gate.json"].get(key)
-    fixes = []
-    if isinstance(h3a, dict):                                        # R6 item 6: the final record
-        fixes = list(h3a.get("fixes", []))
-        h3a = h3a.get("record")
-    if h3a not in ("pass", "defect"):
-        raise ValueError(f"h3a_gate.json: {key} is {h3a!r}, not a final 'pass' or 'defect' record")
+    h3a, fixes = _h3a_record(data.files["h3a_gate.json"].get(key), key)
     out["h3a"] = h3a
     out["h3a_fixes"] = fixes
     if out["gates"]["failed"]:
@@ -661,7 +717,7 @@ def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
         if no_margin:
             raise NotTestable("power.json missing: H4's margin m is unknown")
         if not demoted:
-            pvals["H4"] = tost(x4, margin=math.log(m), alpha=ALPHA)["p"]
+            pvals["H4"] = _tost(x4, math.log(m), ALPHA)["p"]
     except NotTestable as e:
         pre4 = None
         t["H4"] = _not_testable(str(e), arm="S", against="U", statistic=STAT_NAME["H4"])
@@ -682,10 +738,13 @@ def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
             t[h] = _directional(st[h][1], a_h, rej, family, st[h][0], h, "S", "U")
     if pre4 is not None:
         a_h, rej = level.get("H4", (ALPHA, None))
-        t["H4"] = _h4(data, key, m, demoted, alpha_h=None if demoted else a_h,
-                      a_holds=None if demoted else rej, pre=pre4)
-        if not demoted:
-            t["H4"]["holm_family"] = family
+        try:
+            t["H4"] = _h4(data, key, m, demoted, alpha_h=None if demoted else a_h,
+                          a_holds=None if demoted else rej, pre=pre4)
+            if not demoted:
+                t["H4"]["holm_family"] = family
+        except NotTestable as e:
+            t["H4"] = _not_testable(str(e), arm="S", against="U", statistic=STAT_NAME["H4"])
     t["H4"]["margin_source"] = m_source
     if primary:
         t["H5"] = _h5(data, key, draws)
