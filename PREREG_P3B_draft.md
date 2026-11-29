@@ -433,7 +433,10 @@ that, H4 is demoted to secondary.
 
 S WORSE and S BETTER are directional descriptions outside the Holm family, at α = 0.05.
 
-**H3a** is checked on validation and long validation before any test set is opened. A
+**H3a** is checked on validation and long validation before any test set is opened. It passes for a
+key when every projected arm stays within three limits on both sets: projection-defect intervals at most the
+pilot's defect bound, entropy-violation intervals at most 10⁻⁴ and balance-violation intervals at most 10⁻⁴ of its
+snapshot intervals (R7). A
 defect allows only these fixes, in order, each applied to every projected arm (S, S−M, S−Π,
 S-L, U+proj, U+F+proj):
 1. halve h;
@@ -493,6 +496,7 @@ proof lies on the claim that is printed, never on its competitor (cs-org1 review
 - P against U and S;
 - S−M and S−Π against S;
 - U-long against U;
+- U+proj against U (projection at rollout without training; R7);
 - FNO against S and U;
 - MUSCL-C against C;
 - every arm on the accuracy-cost plane.
@@ -508,8 +512,8 @@ proof lies on the claim that is printed, never on its competitor (cs-org1 review
     (enc(x_{i+1}) − enc(x_i))/Δt_i and the projection of the projected arms, decoded and scored at
     snapshot i+1. Only the intervals between stored snapshots are stepped.
 - the autoencoder-loss sensitivity (R1): U and S (3 seeds; H1 and H5 statistics) with a plain-MSE
-  autoencoder of the same d, wherever that autoencoder passes the gate of 5.1. Where it does not, this is
-  reported as not computable;
+  autoencoder of the same d, always run (R7); where that autoencoder fails the gate of 5.1, its results are
+  printed with the failure beside them;
 - the sensitivity of the entropy-violation counts to τ_S (R4; T10 review M3), on every key: per arm and test
   trajectory, the minimum entropy residual rate (production per second); the violation counts at τ_S as
   registered and at the alternative "negative part" reading (10 × the 99.9th percentile of max(0, −x) over all
@@ -929,6 +933,28 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   whenever U failed, H3b's words missing condition (b), the coarse-solver superiority test without its registered
   margin, H6 untestable when an arm failed everywhere, an unregistered reference-gate criterion, and demotion
   applied to the whole headline; items 22 to 28 fix them.
+
+- **R7 (2026-11-30), design completions before the freeze.** An independent read of the Methods draft against this
+  document found four places where the design was incomplete. (1) H3a had no stated pass rule beyond the
+  projection-defect bound, and violations did not enter it although "admissibility" is printed on rows 8a and 10a.
+  H3a now passes for a key only if, on validation and long validation, every projected arm stays within three
+  limits: its share of snapshot intervals with a projection defect is at most the pilot's defect bound (Section
+  10); its share of snapshot intervals with an entropy violation (production below −τ_S) is at most 10⁻⁴, the rate
+  the h rule uses; and its share of snapshot intervals with a water or energy balance violation (above 10 × the
+  reference floor) is at most 10⁻⁴. A Gauss-Newton projection that does not converge counts as a projection
+  defect, as does an unconverged discrete-gradient solve. (2) The autoencoder-loss sensitivity of R1 ran only
+  where the plain-MSE autoencoder passes the decoder gate, which R1's diagnostics show it misses by 5 to 20 times,
+  so the check of the balance-loss confound would almost surely not be computed. It now always runs, as a
+  descriptive sensitivity; where the plain-MSE autoencoder fails the gate its results are printed with that
+  failure beside them. (3) Three pilot outcomes had no consequence. If no h of {2, 4} passes the h rule for a key,
+  that key runs at 4 steps per interval (phases 1 to 3 redone there, R5), the failure is reported, and H3a on the
+  study's validation sets decides admissibility as registered. If no K passes, K = 8 is used and C+L is reported
+  as not reproducing C within 1 %. The positive control must give SUPPORTED (U at full iterations against U at a
+  quarter of them, through the full rule); otherwise the pilot stops, the cause is diagnosed from failure counts and
+  the rule's code without any study arm's error, and the fix is logged as a revision before the freeze. (4) U+proj
+  against U, which isolates projection at rollout without training, is a registered secondary contrast (interval,
+  no words). Decided before any arm's error was seen; the pilot is unaffected except for the positive control's
+  consequence.
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language
