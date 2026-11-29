@@ -202,7 +202,7 @@ def test_need_has_every_block_both_layouts_and_a_smaller_core():
     n = budget.need(t, iterations=3600, h=2, K=4, n_css=13)
     assert set(n["blocks"]) == {"training, latent arms", "training, C+L", "autoencoders", "evaluation, latent arms",
                                 "evaluation, solver arms", "decoder-only floor", "H6 searches and reference checks",
-                                "reference data (confirmatory sets)"}
+                                "reference data (confirmatory sets)", "decoder check on OOD", "cost measurement"}
     assert n["total_run_hours"] == pytest.approx(sum(b["hours"] for b in n["blocks"].values()))
     for lay in ("packed", "single"):
         assert n[lay]["sessions"] >= n[lay]["kernels"] > 0 and n[lay]["session_hours"] > 0

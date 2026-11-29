@@ -143,6 +143,8 @@ SETS[P_KEY]["ood"] = (24, 30)
 TRAIN_POOL = (256, 6)
 H6 = {"scenarios": 8, "designs": 6 * 6 * 5, "sobol": 20,                   # PREREG H6
       "latent_arms": ("U", "U+F", "S"), "seeds": {"U": 5, "U+F": 5, "S": 5, "C": 1, "C+L": 3}}
+OOD = (24, 30)                                                             # A-primary's OOD set (PREREG 2)
+COST_WORKERS = 4                                                           # p3b.eval.cost.THREADS
 SESSION_WORK_H = 11.0                                                      # a job checkpoints after 11 h (--hours)
 STARTUP_S = 300.0      # per session: clone/kit, install, load; first log lines of downloaded kernels at 141-317 s
 
@@ -313,11 +315,11 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
     """The confirmatory jobs, each {"kind", "stage", "hours", "blocks": {block: hours}} at one thread (or, with
     four_threads, the latent training at the measured four-thread cost): reference data (stage 0), the
     autoencoders (1), the training jobs with their validation sets (2), and the evaluation of each existing
-    test set per cell, the decoder-only floor and H6 (3)."""
+    test set per cell, the decoder-only floor, H5's decoder check on OOD, the cost jobs (alone) and H6 (3)."""
     js = []
 
-    def add(kind, stage, blocks):
-        js.append({"kind": kind, "stage": stage, "hours": sum(blocks.values()), "blocks": blocks})
+    def add(kind, stage, blocks, **extra):
+        js.append({"kind": kind, "stage": stage, "hours": sum(blocks.values()), "blocks": blocks, **extra})
     for key in (P_KEY, R_KEY, B_KEY):                 # reference data: chunks of at most 11 hours
         sets = {"train": TRAIN_POOL, **SETS[key]}
         for name, (n, cyc) in sets.items():
@@ -352,6 +354,30 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
     for s in _ae_from_cells(cs):
         if s["kind"] == "study" and s["key"] == P_KEY:
             add("floor", 3, {"decoder-only floor": sum(_set_hours(t, P_KEY, x, h, "S") for x in GATED)})
+    # H5's decoder check on the OOD set (R6 item 8; kaggle/train_jobs.py --decoder-ood): one per full-data A-primary
+    # study autoencoder; one forward pass of the OOD set, priced at one training epoch's cost per trajectory-cycle
+    # (an upper bound: no backward pass)
+    n_ood, c_ood = OOD
+    for s in _ae_from_cells(cs):
+        if s["kind"] == "study" and s["key"] == P_KEY and s["size"] == "full":
+            ep = t["ae"][f"{s['system']}|w{s['weight']}"]["epoch_s"]
+            add("decoder-ood", 3, {"decoder check on OOD": ep * n_ood * c_ood / (TRAIN_POOL[0] * TRAIN_POOL[1]) / 3600})
+    # the cost of every arm (PREREG 5; R6 items 11, 20; kaggle/train_jobs.py --cost): one job per system, material
+    # and arm on the full-data seed-0 cell, alone in an idle 4-thread session (never packed). A learned arm: one
+    # batched rollout of the long test per evaluated arm (throughput) and one batch-1 rollout of a trajectory
+    # (latency), each at the measured batched step (an upper bound for batch 1; four threads are taken as no faster
+    # than one, results/timing_arms.json). A solver arm: every grid's long test on 4 worker processes (wall = CPU / 4)
+    # and one trajectory per grid (latency).
+    for c in cs:
+        if c["size"] != "full" or c["seed"] != 0 or c["sens"] is not None or "long_test" not in SETS[c["key"]]:
+            continue
+        arm, key = c["arm"], c["key"]
+        if arm in LATENT:
+            hrs = 2 * (_set_hours(t, key, "long_test", h, arm) + c["also"] * _set_hours(t, key, "long_test", h, "S"))
+        else:
+            cpu = _solver_set_hours(t, arm, key, "long_test", K)
+            hrs = cpu / COST_WORKERS + cpu / SETS[key]["long_test"][0]
+        add("cost", 3, {"cost measurement": hrs}, alone=True, key=key, arm=arm)
     # H6: per scenario, each latent model's search (180 designs batched), C's and each C+L seed's, and the
     # reference checks of the 20 Sobol points and the arms' optima, to the cyclic steady state
     de = H6["designs"]
@@ -371,11 +397,18 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
 def packed_sessions(js: list, slowdown: float, startup_s: float = STARTUP_S, size: int = 4) -> dict:
     """Session time with the jobs packed `size` to a kernel per stage, in order (kaggle/run_queue.py
     pack_jobs): a kernel lasts as long as its slowest member, each member slowed by `slowdown` when four
-    run at once; past 11 hours of work it continues in a further session; each session pays a start-up."""
+    run at once; past 11 hours of work it continues in a further session; each session pays a start-up. Jobs marked
+    "alone" (the cost jobs) take sessions of their own, without the slowdown."""
     kernels = sessions = 0
     hours = 0.0
+    for j in js:
+        if j.get("alone"):
+            n = job_sessions(j["hours"])
+            kernels += 1
+            sessions += n
+            hours += j["hours"] + n * startup_s / 3600
     for stage in sorted({j["stage"] for j in js}):
-        g = [j["hours"] for j in js if j["stage"] == stage]
+        g = [j["hours"] for j in js if j["stage"] == stage and not j.get("alone")]
         for a in range(0, len(g), size):
             wall = max(g[a:a + size]) * slowdown
             n = job_sessions(wall)
