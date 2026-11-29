@@ -607,6 +607,12 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
     contingency step 4 is recorded; a missing cost record is listed as missing; TOST with zero spread decides by
     the sign of the mean against the margin and with fewer than 2 trajectories is NOT TESTABLE; the H6 reference
     and grid convergence use the N_z of contingency.json.
+29. **The H3a ladder's cost.** The fixes change the dynamics S, S−M, S−Π and S-L are trained through, so each fix
+    retrains them (U+proj and U+F+proj, which own no parameters, are re-evaluated). The retraining is paid from the
+    ceiling through the reduction order (Section 11); if the next fix's retraining does not fit with every reduction
+    applied, the ladder stops there and H3a is the final record "defect" with the fixes applied so far and the reason
+    "ceiling" (rows 8b and 10b). A pass reached after fixes is final and lists them. Under any fixes, H6's S search
+    uses the cell trained under them.
 
 ## 7. Replication and generality words
 
@@ -902,7 +908,7 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts
   pair, the bootstrap seed, the competence gate's set, H3b's words for a correlation, the coarse-solver test, missing
   results, and others) and one contradiction with the code: the test sets opened only after H3a passed, yet rows
-  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification, items 1 to 28) and in
+  8b and 10b need test results with H3a = defect. Each choice is fixed in Section 6 (Analysis specification, items 1 to 29) and in
   `p3b/stats/analysis.py`, `p3b/records.py` and `p3b/h6.py` (H6 had no driver); the two claims of the coarse-solver statement are made mutually exclusive; test sets
   open after H3a's final record, pass or defect. Decided on synthetic results only, before any arm's error was
   seen; the pilot is unaffected.

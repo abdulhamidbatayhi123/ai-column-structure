@@ -244,7 +244,7 @@ way: no writer for the reference-gate record, the batched throughput, H6's regre
 row, or the full decoder check on the OOD set; `words.consistency_h4` called a NOT TESTABLE verdict INCONSISTENT; and
 `tests.tost` rejected at p < α while Holm rejects at p ≤ α.
 
-**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 28; items 19 to 21 after the H6 driver and the record writers were built, items 22 to 28 after an independent adversarial read of R6: 7 major and 11 minor findings, all confirmed and fixed).** Each open choice is fixed there; the
+**Decision (R6; PREREG Section 6, Analysis specification, items 1 to 29 (29: the ladder's retraining cost, about 1,334 one-run CPU hours at the first fix alone, is paid through the reduction order and stops the ladder at the ceiling); items 19 to 21 after the H6 driver and the record writers were built, items 22 to 28 after an independent adversarial read of R6: 7 major and 11 minor findings, all confirmed and fixed).** Each open choice is fixed there; the
 choices follow the reading the PREREG text supports best and, where two readings were possible, the more conservative
 one (one first choice was not, superiority without the margin; the independent read caught it and item 24 restores the
 margin) (an untestable hypothesis keeps p = 1 and k; the coarse-solver claims are exclusive, the "unnecessary" claim

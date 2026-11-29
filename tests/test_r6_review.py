@@ -36,7 +36,9 @@ def _data(rows, expected, files=None):
 def test_h3a_record_only_bare_pass_or_a_full_defect_ladder():
     assert A._h3a_record("pass", KEY) == ("pass", [])
     assert A._h3a_record({"record": "defect", "fixes": LADDER}, KEY) == ("defect", LADDER)
-    for bad in ("defect", {"record": "pass", "fixes": []}, {"record": "defect", "fixes": LADDER[:2]},
+    # R6 item 29: a pass dict (after fixes, or none) is final, as in p3b.records.h3a_final
+    assert A._h3a_record({"record": "pass", "fixes": []}, KEY) == ("pass", [])
+    for bad in ("defect", {"record": "defect", "fixes": LADDER[:2]},
                 {"record": "defect"}, None, "PASS"):
         with pytest.raises(ValueError):
             A._h3a_record(bad, KEY)

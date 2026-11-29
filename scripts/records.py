@@ -29,6 +29,9 @@ def main(argv=None) -> int:
     h.add_argument("--out", required=True)
     h.add_argument("--key", required=True)
     h.add_argument("--derive", metavar="RESULTS_DIR", help="the per-cell results files (validation rows)")
+    h.add_argument("--ceiling-exhausted", action="store_true",
+                   help="the next fix's retraining does not fit under the ceiling with every reduction applied "
+                        "(scripts/ceiling_ledger.py, scripts/budget.py): the ladder stops (R6 item 29)")
     h.add_argument("--pilot", help="results/pilot_values.json (the key's defect_bound)")
     h.add_argument("--record", choices=["pass", "defect", "pending"],
                    help="optional: what you expect; refused if the derivation says otherwise")
@@ -51,7 +54,7 @@ def main(argv=None) -> int:
         with open(a.pilot) as f:
             bound = json.load(f)["thresholds"][a.key]["defect_bound"]
         fixes = from_gate(a.out).get(a.key, [])
-        derived = records.derive_h3a(a.derive, a.key, bound, fixes)
+        derived = records.derive_h3a(a.derive, a.key, bound, fixes, ceiling_ok=not a.ceiling_exhausted)
         if a.record and a.record != derived["record"]:
             sys.exit(f"the record {a.record!r} contradicts the derivation {derived['record']!r} "
                      f"(evidence {derived['evidence']})")

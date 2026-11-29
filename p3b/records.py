@@ -72,7 +72,7 @@ def h3a_final(gate: dict, key: str) -> dict:
         raise PermissionError(f"H3a: the record of {key} is {rec!r}, not final: its test sets stay closed")
     if tuple(fixes) != H3A_LADDER[:len(fixes)]:
         raise PermissionError(f"H3a: the fixes of {key} {fixes} are not the ladder {list(H3A_LADDER)} in order")
-    if rec == "defect" and len(fixes) < len(H3A_LADDER):
+    if rec == "defect" and len(fixes) < len(H3A_LADDER) and value.get("stopped") != "ceiling":   # R6 item 29
         raise PermissionError(f"H3a: {key} has a defect with fixes {list(H3A_LADDER[len(fixes):])} pending: "
                               f"its test sets stay closed")
     return {"record": rec, "fixes": fixes}
@@ -188,13 +188,15 @@ def expected_projected_arms(key: str) -> tuple:
     return tuple(a for a in PROJECTED_ARMS if a in have)
 
 
-def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes) -> dict:
+def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, ceiling_ok: bool = True) -> dict:
     """H3a for `key` from every per-cell results file under results_dir (any depth; decoder floors excluded): the
     validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]); a row
     is a defect when flags.any_defect / n_intervals (defect intervals per snapshot interval; PREREG 10, an interval
     counts once if any defect flag is set) exceeds `defect_bound` (the key's pilot threshold). Returns
     {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "max_rate", "worst", "n_rows"}}:
     "pending" lists `fixes` plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder.
+    With ceiling_ok False (the next fix's retraining does not fit under the ceiling with every reduction applied;
+    PREREG 11, R6 item 29), a would-be "pending" is the final {"record": "defect", "fixes", "stopped": "ceiling"}.
     ValueError when a projected arm has no row under these fixes (H3a cannot be derived without it)."""
     import glob
     from p3b.ladder import check
@@ -234,6 +236,8 @@ def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes) -> dict:
         return {"record": "pass", "fixes": fixes, "evidence": evidence}
     if len(fixes) == len(H3A_LADDER):
         return {"record": "defect", "fixes": fixes, "evidence": evidence}
+    if not ceiling_ok:
+        return {"record": "defect", "fixes": fixes, "stopped": "ceiling", "evidence": evidence}
     return {"record": "pending", "fixes": fixes + [H3A_LADDER[len(fixes)]], "evidence": evidence}
 
 

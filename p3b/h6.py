@@ -520,6 +520,17 @@ def h6_cells(cs) -> list:
             if c.arm == arm and (c.system, c.material, c.size) == ("A", MATERIAL, "full") and "|" not in c.arm]
 
 
+def search_cell(arm: str, seed: int, pilot: dict):
+    """(cell, RK4 steps per snapshot interval) of an arm-seed's H6 search: a retrained arm (S) is the cell trained
+    under the key's H3a fixes (pilot["ladder"]) and rolls out at the ladder's h; other arms keep the base cell and h
+    (R6 item 22; p3b.ladder.config)."""
+    from p3b.ladder import RETRAINED, config
+    from p3b.train.cells import Cell
+    fixes = tuple(pilot.get("ladder") or ()) if arm in RETRAINED else ()
+    lad = config(arm, fixes, pilot.get("h_steps"), pilot.get("kappa"))
+    return Cell(arm, "A", MATERIAL, "full", int(seed), ladder=fixes), lad["h_steps"]
+
+
 def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: dict, n_cycles: int,
                data_dir: str | None = None, weights_from: str | None = None, quick: dict | None = None,
                scenarios: list | None = None) -> str:
@@ -531,7 +542,7 @@ def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: di
     from p3b.train.cells import Cell, _build, _find_weights, _pool_size, _sha, _train_files, job_name
     q = quick or {}
     scen = (scenarios or load_scenarios())[int(scenario_index)]
-    cell = Cell(arm, "A", MATERIAL, "full", int(seed))
+    cell, h_search = search_cell(arm, seed, pilot)
     tmp = os.path.join(out_dir, f"h6_tmp_{_CODE[arm]}_s{seed}_sc{scenario_index}")
     meta = {"cell": job_name(cell), "n_cycles": int(n_cycles), "pilot": pilot}
     if arm in LATENT:
@@ -543,10 +554,10 @@ def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: di
         del ds
         model.dyn.load_state_dict(torch.load(wpath))
         meta.update(weights={"file": os.path.basename(wpath), "sha256": _sha(wpath)}, autoencoder=bmeta["autoencoder"],
-                    h_steps=pilot["h_steps"])
+                    h_steps=h_search, ladder=bmeta.get("ladder"))
 
         def predict(points):
-            return latent_w_css(model, points, MATERIAL, pilot["h_steps"], q.get("batch"))
+            return latent_w_css(model, points, MATERIAL, h_search, q.get("batch"))
     elif arm == "C":
         def predict(points):
             return c_w_css(points, MATERIAL, tmp, C_CELLS)

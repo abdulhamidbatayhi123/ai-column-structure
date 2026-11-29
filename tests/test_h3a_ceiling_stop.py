@@ -32,3 +32,16 @@ def test_fixes_out_of_order_are_refused():
     with pytest.raises(ValueError):
         _h3a_record(v, "K")
     assert tuple(H3A_LADDER)[0] == "halve h"
+
+
+def test_derive_stops_the_ladder_at_the_ceiling(tmp_path, monkeypatch):
+    from p3b import records
+    import json
+    monkeypatch.setattr(records, "expected_projected_arms", lambda key: ["S"])
+    row = {"arm": "S", "set": "validation", "seed": 0, "trajectory": 0, "n_intervals": 100,
+           "flags": {"any_defect": 50}, "ladder": {"fixes": []}}
+    (tmp_path / "c.json").write_text(json.dumps({"meta": {"system": "A", "material": "MOF-303"}, "rows": [row]}))
+    assert records.derive_h3a(str(tmp_path), "A_MOF-303", 0.01, [])["record"] == "pending"
+    d = records.derive_h3a(str(tmp_path), "A_MOF-303", 0.01, [], ceiling_ok=False)
+    assert d["record"] == "defect" and d["fixes"] == [] and d["stopped"] == "ceiling"
+    assert records.h3a_final({"A_MOF-303": d}, "A_MOF-303")["record"] == "defect"

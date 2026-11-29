@@ -362,13 +362,20 @@ def _tost(x, margin, alpha):
 
 
 def _h3a_record(value, key):
-    """(record, fixes) of a final H3a record (item 6, review M2): the bare string "pass", or {"record":
-    "defect", "fixes": the whole ladder in order}; anything else raises ValueError (an input error)."""
+    """(record, fixes) of a final H3a record (items 6, 22, 29): the bare string "pass"; {"record": "pass", "fixes":
+    a prefix of the ladder in order} (a pass reached after fixes); {"record": "defect", "fixes": the whole ladder};
+    or {"record": "defect", "fixes": a prefix, "stopped": "ceiling"} (the ladder stopped by the compute ceiling).
+    Anything else raises ValueError (an input error)."""
     if value == "pass":
         return "pass", []
-    if isinstance(value, dict) and value.get("record") == "defect" and \
-            tuple(value.get("fixes") or ()) == tuple(H3A_LADDER):
-        return "defect", list(value["fixes"])
+    if isinstance(value, dict):
+        fixes = tuple(value.get("fixes") or ())
+        prefix = fixes == tuple(H3A_LADDER)[:len(fixes)]
+        if value.get("record") == "pass" and prefix:
+            return "pass", list(fixes)
+        if value.get("record") == "defect" and prefix and (fixes == tuple(H3A_LADDER)
+                                                           or value.get("stopped") == "ceiling"):
+            return "defect", list(fixes)
     raise ValueError(f"h3a_gate.json: {key} is {value!r}; a final record is 'pass' or "
                      f"{{'record': 'defect', 'fixes': {list(H3A_LADDER)}}}")
 
