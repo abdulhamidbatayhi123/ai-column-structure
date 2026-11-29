@@ -106,8 +106,11 @@ def contingency_record(steps=(), halvings: int | None = None, note: str = "") ->
     """contingency.json (module docstring). halvings: how often step 1 halved N_z (1 or 2; B's 1024 stays >= 256,
     an integer coarsening onto 128 cells), given exactly when step 1 was applied."""
     steps = [int(s) for s in steps]
-    if steps != list(CONTINGENCY_STEPS[:len(steps)]):
-        raise ValueError(f"contingency steps {steps} are not applied in order (a prefix of {list(CONTINGENCY_STEPS)})")
+    # in order: a prefix of the steps, or one from step 2 when step 1 applied zero times (grid convergence failed
+    # at N_z/2; PREREG 2)
+    if steps not in (list(CONTINGENCY_STEPS[:len(steps)]), list(CONTINGENCY_STEPS[1:1 + len(steps)])):
+        raise ValueError(f"contingency steps {steps} are not applied in order (a prefix of {list(CONTINGENCY_STEPS)}, "
+                         f"or of {list(CONTINGENCY_STEPS[1:])} when step 1 applied zero times)")
     if (1 in steps) != (halvings is not None):
         raise ValueError("halvings is given exactly when step 1 (N_z halved) was applied")
     if halvings is not None and int(halvings) not in (1, 2):

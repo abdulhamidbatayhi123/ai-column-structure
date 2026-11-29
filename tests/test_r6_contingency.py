@@ -31,7 +31,8 @@ def test_study_nz_halves_the_design_grid():
     assert study_nz(contingency_record([1, 2], halvings=2), "B") == 256
 
 
-@pytest.mark.parametrize("steps, nz, why", [([2], None, "order"), ([1, 3], 1, "order"), ([5], None, "order"),
+# [2] alone is valid since step 1 may apply zero times (tests/test_contingency_skip_step1.py); [3] is not
+@pytest.mark.parametrize("steps, nz, why", [([3], None, "order"), ([1, 3], 1, "order"), ([5], None, "order"),
                                             ([1], None, "halvings"), ([1], 3, "halvings"), ([], 1, "halvings")])
 def test_steps_are_applied_in_order_and_step_1_names_its_halvings(steps, nz, why):
     with pytest.raises(ValueError, match=why):

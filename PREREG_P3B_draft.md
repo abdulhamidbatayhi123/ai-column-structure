@@ -93,8 +93,9 @@ imports unchanged and checks by SHA-256, `p3b/_paper1.py`; numbers from its `res
 `paper/numbers.tex`, identical in its earlier record v1.0.5, doi:10.5281/zenodo.23323685) measured what a
 physics-residual loss does for a neural surrogate of the same column. On held-out materials,
 the best physics-weighted arm (weight 10⁻⁵) had error 0.0211 against 0.0231 for its data-only
-twin, a 9 % gain. On held-out times it gave nothing (0.0132 against 0.0131). Two heavily
-weighted arms failed to train. Physics as a loss therefore helps only when it is weighted
+twin, a 9 % gain. On held-out times it gave nothing (0.0132 against 0.0131). Arms that abandoned
+the data fit were excluded as failed to train: two on held-out materials (fixed weight 1 and self-adaptive
+weighting) and three on held-out times (also gradient-norm balancing at target ratio 10). Physics as a loss therefore helps only when it is weighted
 small. This study asks the stronger question: what physics buys when it is built into the
 model rather than added to the loss, and which part of it does the buying.
 
