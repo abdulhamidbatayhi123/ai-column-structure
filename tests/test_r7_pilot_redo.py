@@ -81,7 +81,8 @@ def test_under_the_redo_revision_the_stage_hashes_change_and_no_further_redo(tmp
     before = [stage_sha(restrict(S3, n)) for n in range(4)]
     _as_revision(monkeypatch, "r5-h4")
     after = [stage_sha(restrict(S3, n)) for n in range(4)]
-    assert all(a != b for a, b in zip(before, after))                     # every kernel name and stage changes
+    assert before[0] == after[0]                                            # phase 0 is kept (decision 7)
+    assert all(a != b for a, b in zip(before[1:], after[1:]))             # every later stage changes
     _s_piece(tmp_path, S3, {"2": 1.0, "4": 0.0})
     s = collect.stage(3, tmp_path, S3, keys=(KEY,))
     assert s["h_steps"] == {KEY: 4} and s["_revision"] == "r5-h4"

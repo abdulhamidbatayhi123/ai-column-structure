@@ -17,7 +17,8 @@ Inputs under `results_dir` (any depth for the per-cell files, top level for the 
   trajectory's T_ads, p3b.materials.step_rh) on the replication's long-test rows (items 13 and 21). Written by
   p3b.eval.evaluate;
 - required: decoder_choice.json (scripts/decoder_choice.py); h3a_gate.json ({key: "pass" | {"record": "defect",
-  "fixes": the whole ladder ["halve h", "discrete-gradient integrator", "kappa x 10"]}}, item 6 and review M2;
+  "fixes": the whole ladder ["halve h", "discrete-gradient integrator"]}}, item 6 and review M2 (R7: two
+  rollout-only fixes; only rows of projected arms rolled out under the record's fixes are read, load_results);
   anything else is an input error); reference_gate.json ({key: "pass" |
   {"result": "fail", "criterion": str}}, item 5);
 - optional, each test needing a missing one is NOT TESTABLE and the file is listed (item 9): power.json
@@ -141,9 +142,18 @@ def _norm_size(s):
 def load_results(results_dir: str) -> dict:
     """Every per-cell row under results_dir, indexed {(key, size, arm, set): {seed: {trajectory: row}}};
     floor rows under ("floor", key, size, set); the top-level gate and input files by name. Two copies of
-    one row with different values raise ValueError (a copy with equal values is ignored)."""
+    one row with different values raise ValueError (a copy with equal values is ignored). A projected arm's row
+    rolled out under other H3a fixes than its key's record in h3a_gate.json (validation re-evaluations at an earlier
+    ladder level; R7) is not read; a row without a ladder is kept."""
+    from p3b.ladder import PROJECTED_ARMS
     idx, floors, files = {}, {}, {}
     root = os.path.abspath(results_dir)
+    gate_fixes = {}
+    gp = os.path.join(root, "h3a_gate.json")
+    if os.path.exists(gp):
+        with open(gp) as f:
+            for k, v in json.load(f).items():
+                gate_fixes[k] = list(v.get("fixes") or []) if isinstance(v, dict) else []
     for dirpath, _, names in os.walk(root):
         for n in sorted(names):
             if not n.endswith(".json"):
@@ -160,6 +170,10 @@ def load_results(results_dir: str) -> dict:
             key = pilot_key(meta["system"], meta.get("material"))
             size = _norm_size(meta["size"])
             for r in obj["rows"]:
+                arm_base = str(r.get("arm", "")).split("|")[0]
+                if (meta.get("kind") != "decoder_floor" and arm_base in PROJECTED_ARMS and "ladder" in r
+                        and key in gate_fixes and list((r["ladder"] or {}).get("fixes") or []) != gate_fixes[key]):
+                    continue                                  # another ladder level than the record's (R7)
                 if meta.get("kind") == "decoder_floor":
                     d = floors.setdefault((key, size, r.get("set", meta.get("set")), r["floor"]), {})
                 else:
@@ -380,7 +394,7 @@ def _tost(x, margin, alpha):
 def _h3a_record(value, key):
     """(record, fixes) of a final H3a record (items 6, 22, 29): the bare string "pass"; {"record": "pass", "fixes":
     a prefix of the ladder in order} (a pass reached after fixes); {"record": "defect", "fixes": the whole ladder};
-    or {"record": "defect", "fixes": a prefix, "stopped": "ceiling"} (the ladder stopped by the compute ceiling).
+    (R7: the ladder is rollout-only, so there is no ceiling stop).
     Anything else raises ValueError (an input error)."""
     if value == "pass":
         return "pass", []
@@ -389,8 +403,7 @@ def _h3a_record(value, key):
         prefix = fixes == tuple(H3A_LADDER)[:len(fixes)]
         if value.get("record") == "pass" and prefix:
             return "pass", list(fixes)
-        if value.get("record") == "defect" and prefix and (fixes == tuple(H3A_LADDER)
-                                                           or value.get("stopped") == "ceiling"):
+        if value.get("record") == "defect" and fixes == tuple(H3A_LADDER):
             return "defect", list(fixes)
     raise ValueError(f"h3a_gate.json: {key} is {value!r}; a final record is 'pass' or "
                      f"{{'record': 'defect', 'fixes': {list(H3A_LADDER)}}}")

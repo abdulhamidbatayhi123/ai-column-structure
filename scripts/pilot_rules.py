@@ -19,8 +19,8 @@ Inputs (JSON, written by the pilot runs):
   positive_control.json   {"word": the full rule's word for U full against U quarter}
 
 R7: a key with no passing h runs at 4 steps per interval (listed in "h_failed"), a key with no passing K at K = 8
-("K_failed"); unless the positive control's word is SUPPORTED the script stops with a non-zero exit and writes
-nothing.
+("K_failed"); unless the positive control's word is SUPPORTED or SMALL the script stops with a non-zero exit and
+writes nothing.
 
     python scripts/pilot_rules.py <pilot_results_dir> [results/pilot_values.json]
 """
@@ -63,8 +63,9 @@ def main(results_dir: str, out_path: str) -> dict:
     lr = rules.choose_lr({arm: {float(k): v for k, v in by.items()} for arm, by in data["lr_runs.json"].items()})
     iters = rules.choose_iterations({arm: [tuple(x) for x in c] for arm, c in data["curves.json"].items()})
     word = data["positive_control.json"]["word"]
-    if word != rules.POSITIVE_CONTROL_WORD:     # R7: nothing is chosen; the cause is diagnosed from failure counts
-        sys.exit(f"the positive control gave {word!r}, not {rules.POSITIVE_CONTROL_WORD!r} (U at full iterations "
+    if word not in rules.POSITIVE_CONTROL_WORDS:   # R7: nothing is chosen; the cause is diagnosed from failure counts
+        sys.exit(f"the positive control gave {word!r}, not one of {list(rules.POSITIVE_CONTROL_WORDS)} (U at full "
+                 f"iterations "
                  f"against U at a quarter of them, PREREG 10, R7): the pilot stops here; diagnose the cause from "
                  f"failure counts and the rule's code, without any study arm's error, and log the fix as a revision")
     h_steps = {key: rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hs.items()},

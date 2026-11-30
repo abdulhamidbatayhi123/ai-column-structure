@@ -79,6 +79,8 @@ def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: boo
     R = ds.raw_inputs[:, :n_cycles].reshape(n_traj, T, -1)[:, :-1].reshape(n_traj * (T - 1), -1)
     D = dt.reshape(-1, 1)
     P = z0.shape[0]
+    sc_all = ro.phys_scales(ds, range(n_traj), n_cycles) if ro._takes_scale(arm) else None   # (R7, decision 5)
+    PS = None if sc_all is None else sc_all[:, :-1].reshape(n_traj * (T - 1), -1)
     z1 = torch.full_like(z0, float("nan"))
     res = {q: torch.full((P,), float("nan"), dtype=torch.float64) for q in ("N", "E", "S")}
     flags = [dict() for _ in range(n_traj)]
@@ -86,7 +88,7 @@ def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: boo
     t0 = time.process_time()
 
     def step(idx):
-        zn, info = arm.step(z0[idx], c[idx], R[idx], D[idx], h_steps, track=True)
+        zn, info = ro._step(arm, z0[idx], c[idx], R[idx], D[idx], h_steps, True, None if PS is None else PS[idx])
         zn = zn.detach()
         v0 = lf.evaluate(z0[idx], R[idx], grads=False)
         v1 = lf.evaluate(zn, R[idx], grads=False)
@@ -124,6 +126,7 @@ def projected_results(ae, std, lf, ds, n_cycles: int, h_steps: int, project: boo
                 except torch.linalg.LinAlgError as exc:
                     j = p // (T - 1)
                     error[j] = error[j] or f"{type(exc).__name__}: {exc}"[:200]
+                    ro._linalg_defect(flags[j])
     cpu = (time.process_time() - t0) / max(n_traj, 1)
     out = []
     Z1 = z1.reshape(n_traj, T - 1, -1)

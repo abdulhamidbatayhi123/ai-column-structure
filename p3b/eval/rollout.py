@@ -35,6 +35,62 @@ class RolloutResult:
     error: str | None = None                       # why the rollout stopped, if it did
 
 
+def phys_scales(ds, js, n_cycles: int):
+    """(len(js), T, m) the physical normalisers of the projection's constraints per snapshot interval (the violation
+    metric's, p3b.eval.violations.normalisers: energy scale, and feed water for system A, of the interval's cycle),
+    the absolute floor of the projection's convergence test (R7, author's decision 5); None where the Dataset has no
+    normalisers (a non-finite one counts as 0, i.e. no floor)."""
+    from p3b.eval.violations import normalisers
+    try:
+        norm = normalisers(ds)
+    except Exception:                                   # noqa: BLE001 (a Dataset without meta or references)
+        return None
+    ns = ds.X.shape[2]
+    cyc = torch.clamp(torch.arange(n_cycles * ns) // ns, max=norm["energy_scale"].shape[1] - 1)
+    cols = [norm["energy_scale"][list(js)][:, cyc]]
+    if ds.system == "A":
+        cols.append(norm["feed_water"][list(js)][:, cyc])
+    out = torch.nan_to_num(torch.stack(cols, -1).to(torch.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    return out if bool((out > 0).any()) else None
+
+
+def _takes_scale(arm) -> bool:
+    """Whether the arm's step takes the projection's physical scale (p3b.train.trainer.Arm; not an arm wrapped by
+    without_floor, nor a step that does not accept it)."""
+    import inspect
+    if not getattr(arm, "accepts_phys_scale", False):
+        return False
+    try:
+        return "phys_scale" in inspect.signature(arm.step).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+class without_floor:
+    """An arm rolled out without the projection's absolute floor (the relative test alone, as before R7): the pilot's
+    validation losses of phases 1 and 2 keep the values they were collected with."""
+    accepts_phys_scale = False
+
+    def __init__(self, arm):
+        self._arm = arm
+
+    def __getattr__(self, name):
+        return getattr(self._arm, name)
+
+
+def _step(arm, z, F, R, dt, h_steps, track, sc):
+    if sc is not None:
+        return arm.step(z, F, R, dt, h_steps, track=track, phys_scale=sc)
+    return arm.step(z, F, R, dt, h_steps, track=track)
+
+
+def _linalg_defect(flags: dict) -> None:
+    """A LinAlgError inside the projection: a projection defect in that interval (R7, decision 3), and the rollout
+    fails there (all its intervals then count as defect intervals in H3a's pooled rate, p3b.records)."""
+    flags["projection_linalg_error"] = flags.get("projection_linalg_error", 0) + 1
+    flags["any_defect"] = flags.get("any_defect", 0) + 1
+
+
 @torch.no_grad()
 def rollout(arm, ds, j: int, n_cycles: int, h_steps: int, track: bool = False) -> RolloutResult:
     std = arm.std
@@ -54,14 +110,17 @@ def rollout(arm, ds, j: int, n_cycles: int, h_steps: int, track: bool = False) -
     flags: dict = {}
     residuals: dict = {}
     failed_at, error = None, None
+    scs = phys_scales(ds, [j], n_cycles) if _takes_scale(arm) else None
     t0 = time.process_time()
     for i in range(T):
         z_prev = z
         try:                                          # no gradient graphs in evaluation (autograd for the
-            z, fl = arm.step(z, F[i:i + 1], R[i:i + 1], dt[i:i + 1, None], h_steps, track=track)
+            z, fl = _step(arm, z, F[i:i + 1], R[i:i + 1], dt[i:i + 1, None], h_steps, track,
+                          None if scs is None else scs[:, i])
         except torch.linalg.LinAlgError as exc:       # latent gradients is enabled inside lf)
             failed_at = i + 1                         # a diverged state inside a projection: a failure;
             error = f"{type(exc).__name__}: {exc}"[:200]   # any other error is a bug and propagates
+            _linalg_defect(flags)
             break
         z = z.detach()
         if not bool(torch.isfinite(z).all()):
@@ -123,11 +182,13 @@ def rollout_batch(arm, ds, js, n_cycles: int, h_steps: int, track: bool = False)
     residuals = [{} for _ in js]
     failed_at, error = [None] * B, [None] * B
     active = list(range(B))
+    scs = phys_scales(ds, js, n_cycles) if _takes_scale(arm) else None
     t0 = time.process_time()
 
     def advance(bs, i):
         idx = torch.tensor(bs)
-        zn, fl = arm.step(z[idx], F[idx, i], R[idx, i], dt[idx, i, None], h_steps, track=track)
+        zn, fl = _step(arm, z[idx], F[idx, i], R[idx, i], dt[idx, i, None], h_steps, track,
+                       None if scs is None else scs[idx, i])
         return [(bs, z[idx], zn.detach(), fl)]
 
     for i in range(T):
@@ -143,6 +204,7 @@ def rollout_batch(arm, ds, js, n_cycles: int, h_steps: int, track: bool = False)
                 except torch.linalg.LinAlgError as exc:
                     failed_at[b] = i + 1
                     error[b] = f"{type(exc).__name__}: {exc}"[:200]
+                    _linalg_defect(flags[b])
         for bs, z_prev, zn, fl in groups:
             v0 = v1 = None
             if track and fl is not None and "Q_E" in fl:

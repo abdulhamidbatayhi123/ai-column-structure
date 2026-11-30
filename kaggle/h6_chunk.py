@@ -44,7 +44,7 @@ def main(argv=None):
                     help="--reference: the reference grid; default the study's (p3b.records.study_nz of --contingency)")
     ap.add_argument("--contingency", default=os.path.join(ROOT, "results", "contingency.json"))
     ap.add_argument("--gate", default=os.path.join(ROOT, "results", "h3a_gate.json"),
-                    help="--search: the H3a fixes per key (p3b.ladder.from_gate): S is the cell retrained under them")
+                    help="--search: the H3a fixes per key (p3b.ladder.from_gate): S is rolled out under them (R7)")
     a = ap.parse_args(argv)
     from p3b import h6
     if a.collect:
@@ -72,7 +72,7 @@ def main(argv=None):
     arm, seed, sc = a.search[0], int(a.search[1]), int(a.search[2])
     from p3b.ladder import from_gate
     lad = from_gate(a.gate)
-    c = next(c for c in h6.h6_cells(cells(lad)) if c.arm == arm and c.seed == seed)
+    c = next(c for c in h6.h6_cells(cells()) if c.arm == arm and c.seed == seed)
     choice = {}
     if arm in h6.LATENT:
         with open(a.decoder_choice) as f:

@@ -139,7 +139,9 @@ def validation_loss(arm, val, h_steps: int, n_cycles: int = 1) -> float:
     trajectory (the training loss's metric on a rollout); NaN if any rollout failed."""
     from p3b.eval import rollout as ro
     losses = []
-    for j, r in enumerate(ro.rollouts(arm, val, n_cycles, h_steps)):
+    # without the projection's absolute floor (R7, decision 5): phases 1 and 2 (learning rates, iteration curves) keep
+    # the values they were collected with before R7; the h check (phase 3) and the study use it
+    for j, r in enumerate(ro.rollouts(ro.without_floor(arm), val, n_cycles, h_steps)):
         if r.failed_cycle is not None:
             return float("nan")
         d = arm.std.encode(r.X) - arm.std.encode(val.X[j, :n_cycles])

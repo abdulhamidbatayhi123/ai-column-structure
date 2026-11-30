@@ -59,15 +59,11 @@ class Cell:
     size: object
     seed: int
     evaluate_also: tuple = ()
-    ladder: tuple = ()          # the H3a fixes this cell is trained under (p3b.ladder; retrained arms only)
 
 
-def cells(ladder: dict | None = None) -> list:
-    """The study's cells; `ladder` {key: fixes} (p3b.ladder.from_gate) puts each key's H3a fixes on its retrained
-    arms (S, S-M, S-Pi, S-L), which then train under them with their own job names."""
-    from p3b.ladder import RETRAINED, check
-    from p3b.pilot.rules import pilot_key
-    ladder = ladder or {}
+def cells() -> list:
+    """The study's cells. The H3a ladder is rollout-only (R7, p3b.ladder): no cell is retrained under a fix, so the
+    cells and their job names do not depend on it."""
     out = []
     for arm, cols in DESIGN:
         for system, material, size, n in cols:
@@ -76,8 +72,7 @@ def cells(ladder: dict | None = None) -> list:
                 also = ("U+proj",)
             elif arm == "U+F":
                 also = ("U+F+proj",)
-            fixes = tuple(check(ladder.get(pilot_key(system, material), ()))) if arm in RETRAINED else ()
-            out += [Cell(arm, system, material, size, s, also, fixes) for s in range(n)]
+            out += [Cell(arm, system, material, size, s, also) for s in range(n)]
     return out
 
 
@@ -103,11 +98,10 @@ def learned_with_ae(c) -> bool:
 
 
 def job_name(c: Cell) -> str:
-    tag = f"-x{len(c.ladder)}" if c.ladder else ""          # retrained under the H3a ladder (p3b.ladder)
     if "|" in c.arm:                                  # a sensitivity cell, e.g. "U|noise"
         base, kind = c.arm.split("|")
-        return f"p3b-{_ARM[base]}{_SENS[kind]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}{tag}"
-    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}{tag}"
+        return f"p3b-{_ARM[base]}{_SENS[kind]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
+    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
 
 
 def ae_job_name(c: Cell) -> str:
@@ -137,24 +131,22 @@ def _removed_by(step: str, c: Cell) -> bool:
 
 
 # ---- sensitivities and the ceiling's fixed costs ----------------------------------------------------
-def sensitivity_cells(ladder: dict | None = None, choice: dict | None = None) -> list:
+def sensitivity_cells(choice: dict | None = None) -> list:
     """The descriptive sensitivities (PREREG Section 6) as cells, run on A-primary: degraded data (1 %
     multiplicative noise on the stored fields, size 32; U, U+F, S; 3 seeds; `degraded`), the next passing latent
     dimension (U, U+F, S; full data; 3 seeds; d = decoder_choice's d_next), and the autoencoder loss (R1, R7: U and
     S with a plain-MSE autoencoder of the same d; full data; 3 seeds; always run, its decoder gate recorded).
-    Each kind and seed has its own autoencoder job (ae_job_name). `ladder` {key: fixes} puts the key's H3a fixes on
-    the S cells, as cells() does for the retrained arms. `choice` (decoder_choice.json): with no passing d above
-    the chosen one (d_next None) the latent-dimension sensitivity has no cells (it cannot be produced)."""
-    from p3b.ladder import RETRAINED, check
+    Each kind and seed has its own autoencoder job (ae_job_name). Like every projected arm, the S cells are rolled
+    out under the key's H3a fixes (pilot["ladder"]) with their own weights. `choice` (decoder_choice.json): with no
+    passing d above the chosen one (d_next None) the latent-dimension sensitivity has no cells (it cannot be
+    produced)."""
     from p3b.pilot.rules import pilot_key
     key = pilot_key(*PRIMARY)
-    fixes = tuple(check((ladder or {}).get(key, ())))
     no_dplus = choice is not None and (choice.get(key) or {}).get("d_next") is None
     out = []
 
     def add(arm, kind, size):
-        lad = fixes if arm in RETRAINED else ()
-        return [Cell(f"{arm}|{kind}", *PRIMARY, size, s, (), lad) for s in range(3)]
+        return [Cell(f"{arm}|{kind}", *PRIMARY, size, s) for s in range(3)]
     for arm in ("U", "U+F", "S"):
         out += add(arm, "noise", 32)
         if not no_dplus:
@@ -533,7 +525,7 @@ def _build(cell, pilot, q, ds, out_dir):
     width = widths[base]
     kind = "U" if base == "U-long" else base
     from p3b.ladder import config as ladder_config
-    lad = ladder_config(base, cell.ladder, pilot.get("h_steps"), pilot.get("kappa"))   # the cell's own fixes
+    lad = ladder_config(base, (), pilot.get("h_steps"), pilot.get("kappa"))   # training: the base (R7 rollout-only)
     phys = _physics(cell.system, cell.material, ds)
     ae_meta, ae, lf, terms = None, None, None, None
     torch.manual_seed(cell.seed)
@@ -663,33 +655,20 @@ def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
 
 
 def _ladder_of(cell, name: str, pilot: dict) -> dict:
-    """The ladder config of an evaluated arm: a retrained arm its cell's fixes, U+proj and U+F+proj the fixes in
-    pilot["ladder"] (the H3a record's at evaluation), every other arm none (p3b.ladder.config)."""
-    from p3b.ladder import RETRAINED
+    """The ladder config an evaluated arm is rolled out with: every projected arm (a sensitivity cell as its base
+    arm) under the fixes in pilot["ladder"] (the pending fixes on the validation sets, the final H3a record's on the
+    test sets), every other arm none (p3b.ladder.config). The fixes are rollout-only (R7): the weights are those
+    trained at the base."""
     from p3b.ladder import config as ladder_config
-    name = base_arm(name)                         # a sensitivity cell is evaluated as its base arm
-    fixes = cell.ladder if name in RETRAINED else pilot.get("ladder", ())
-    return ladder_config(name, fixes, pilot["h_steps"], pilot.get("kappa"))
+    return ladder_config(base_arm(name), pilot.get("ladder", ()), pilot["h_steps"], pilot.get("kappa"))
 
 
-def _under_record(cell, pilot: dict, h3a, root: str | None):
-    """The pilot of a test-set evaluation: pilot["ladder"] set to the final H3a record's fixes; PermissionError when
-    a retrained arm's own fixes (and those its training results file recorded) differ from the record's (review M1)."""
-    from p3b.ladder import RETRAINED
+def _under_record(cell, pilot: dict, h3a, root: str | None = None):
+    """The pilot of a test-set evaluation: pilot["ladder"] set to the final H3a record's fixes (rollout-only, so any
+    trained cell can be evaluated under them)."""
     if h3a is None:
         return pilot
-    fixes = list(h3a["fixes"] or [])
-    if base_arm(cell.arm) in RETRAINED:
-        trained = list(cell.ladder)
-        if root is not None:
-            hits = glob.glob(os.path.join(str(root), "**", job_name(cell) + ".json"), recursive=True)
-            if hits:
-                with open(hits[0]) as f:
-                    trained = list((json.load(f)["meta"].get("ladder") or {}).get("fixes", trained))
-        if trained != fixes or list(cell.ladder) != fixes:
-            raise PermissionError(f"H3a: the record's fixes {fixes} differ from the ladder {list(cell.ladder)} "
-                                  f"(trained: {trained}) of {job_name(cell)}: retrain it under the record's fixes")
-    return dict(pilot, ladder=fixes)
+    return dict(pilot, ladder=list(h3a["fixes"] or []))
 
 
 def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: dict, gate: dict,
@@ -697,8 +676,9 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
     """Evaluate a trained cell (its saved weights) on one named set. Test sets (test, long test,
     OOD) open only after H3a's final record for the cell's system and material (`gate`, h3a_gate.json:
     "pass", or "defect" once every fix of the ladder was applied; p3b.records.h3a_final, R6 item 6);
-    otherwise PermissionError. The record is stored in the meta ("h3a"). Writes out_dir/<job name>_<set>.json.
-    The weights are found under `weights_from` (an evaluation kernel's inputs, where its training
+    otherwise PermissionError. The record is stored in the meta ("h3a"). Writes out_dir/<job name>_<set>.json, or
+    <job name>_<set>_x<n>.json for a validation set re-evaluated under n fixes of the H3a ladder (pilot["ladder"],
+    kaggle/train_jobs.ladder_jobs). The weights are found under `weights_from` (an evaluation kernel's inputs, where its training
     kernel's output is mounted; out_dir when not given): exactly one copy, with the SHA-256 its
     training results file recorded (T8 RS-3)."""
     from pathlib import Path
@@ -723,7 +703,8 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
                  "seed": cell.seed, "set": set_name, "pilot": pilot, "h3a": h3a,
                  "weights": {"file": _weights_file(cell), "sha256": _sha(wpath)}})
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{job_name(cell)}_{set_name}.json")
+    n_fix = len(pilot.get("ladder") or ()) if set_name in VALIDATION_SETS else 0
+    path = os.path.join(out_dir, f"{job_name(cell)}_{set_name}" + (f"_x{n_fix}" if n_fix else "") + ".json")
     write_results(path, rows, meta)
     return Path(path)
 

@@ -70,7 +70,7 @@ def test_the_ladder_reevaluation_is_a_contingency_line_not_in_the_total():
     n = budget.need(t, 3600, 1, 4, 13)
     lr = n["ladder_reevaluation"]
     assert set(lr["levels"]) == {1, 2} and lr["levels"][2] > lr["levels"][1] > 0       # the DG step costs more
-    assert lr["test_sets"] > 0 and lr["session_hours"] >= lr["levels"][1] + lr["levels"][2] + lr["test_sets"]
+    assert lr["test_sets"] > 0 and lr["session_hours"] > 0 and lr["sessions"] >= 1          # packed four per session
     assert all("ladder" not in b for b in n["blocks"]) and lr["assumptions"]
     assert "ladder_contingency" not in n
 

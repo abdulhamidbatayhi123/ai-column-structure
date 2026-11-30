@@ -101,6 +101,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
         eps_raw = relative_error(W_p, W_r)
         e_c, eps_c, failed = apply_failure(e, eps_raw, r.finite)
         viol, method, n_balance, s_min, s_alt = {"N": None, "E": None, "S": None}, None, None, None, None
+        n_scored = 0                                   # intervals with residuals (a failed rollout: those before it)
         res = r.residuals
         t_flat = t.reshape(-1)
         if arm.kind == "FNO" and r.failed_cycle is None:
@@ -110,7 +111,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
         elif res:
             method = "RK4 stages"
         if res:
-            n_int = len(res["E"])
+            n_int = n_scored = len(res["E"])
             cyc = torch.arange(n_int) // ns
             dt = torch.cat([t_flat[1:] - t_flat[:-1], (t_flat[-1:] - t_flat[-2:-1])])[:n_int]
             res_j = {k: v for k, v in res.items() if A or k != "N"}
@@ -128,7 +129,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
                      "entropy_rate_min": s_min, "violations_S_alt": s_alt,
                      "flags": {k: int(v) for k, v in r.flags.items()},
                      "cpu_s": float(r.cpu_s), "e_fields": e_fields, "failure_reason": r.error,
-                     "n_intervals": int(n_cycles * ns),
+                     "n_intervals": int(n_cycles * ns), "scored_intervals": int(n_scored),
                      "e_uncapped": [float(x) for x in e], "eps_uncapped": [float(x) for x in eps_raw],
                      "W_pred": [float(x) for x in W_p], "W_ref": [float(x) for x in W_r],
                      "W_ref_exact": [float(x) for x in ds.W_ref[j, :n_cycles]]})

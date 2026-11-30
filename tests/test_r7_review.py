@@ -162,7 +162,7 @@ class _Raiser:
 
     def step(self, z, feat, raw, dt, h_steps, track=False):
         self.i += 1
-        if self.i == self.at:
+        if self.i >= self.at:                          # from the second interval on (a batch retry raises too)
             raise torch.linalg.LinAlgError("svd did not converge")
         return z, {"rank_deficient": torch.zeros(z.shape[0], dtype=torch.bool)}
 
@@ -264,7 +264,7 @@ def test_balance_project_converges_near_a_zero_target_with_the_physical_scale():
     _, info = balance_project(z, cons, torch.zeros(1, 1, dtype=F64), iters=0, scale=torch.ones(1, 1, dtype=F64))
     assert info["converged"].all()                                          # 3e-13 <= 1e-12 x 1
     big = torch.full((1, 1), 1e10, dtype=F64)
-    z2 = torch.full((1, 3), 1e10 / 3 + 1e-3, dtype=F64)                    # |c - target| = 3e-3 > 1e-12 x 1e10
+    z2 = torch.full((1, 3), 1e10 / 3 + 0.1, dtype=F64)                     # |c - target| = 0.3 > 1e-12 x 1e10
     _, a = balance_project(z2, cons, big, iters=0)
     _, b = balance_project(z2, cons, big, iters=0, scale=torch.ones(1, 1, dtype=F64))
     assert bool(a["converged"]) == bool(b["converged"]) is False

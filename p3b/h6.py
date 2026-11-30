@@ -521,14 +521,13 @@ def h6_cells(cs) -> list:
 
 
 def search_cell(arm: str, seed: int, pilot: dict):
-    """(cell, RK4 steps per snapshot interval) of an arm-seed's H6 search: a retrained arm (S) is the cell trained
-    under the key's H3a fixes (pilot["ladder"]) and rolls out at the ladder's h; other arms keep the base cell and h
-    (R6 item 22; p3b.ladder.config)."""
-    from p3b.ladder import RETRAINED, config
+    """(cell, ladder config) of an arm-seed's H6 search: the arm's trained full-data cell (never retrained: the H3a
+    ladder is rollout-only, R7), rolled out under the key's fixes (pilot["ladder"]) if it is projected (S: the
+    ladder's h and integrator); other arms keep the base h and RK4 (R6 item 22; p3b.ladder.config)."""
+    from p3b.ladder import config
     from p3b.train.cells import Cell
-    fixes = tuple(pilot.get("ladder") or ()) if arm in RETRAINED else ()
-    lad = config(arm, fixes, pilot.get("h_steps"), pilot.get("kappa"))
-    return Cell(arm, "A", MATERIAL, "full", int(seed), ladder=fixes), lad["h_steps"]
+    lad = config(arm, tuple(pilot.get("ladder") or ()), pilot.get("h_steps"), pilot.get("kappa"))
+    return Cell(arm, "A", MATERIAL, "full", int(seed)), lad
 
 
 def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: dict, n_cycles: int,
@@ -542,7 +541,8 @@ def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: di
     from p3b.train.cells import Cell, _build, _find_weights, _pool_size, _sha, _train_files, job_name
     q = quick or {}
     scen = (scenarios or load_scenarios())[int(scenario_index)]
-    cell, h_search = search_cell(arm, seed, pilot)
+    cell, lad = search_cell(arm, seed, pilot)
+    h_search = lad["h_steps"]
     tmp = os.path.join(out_dir, f"h6_tmp_{_CODE[arm]}_s{seed}_sc{scenario_index}")
     meta = {"cell": job_name(cell), "n_cycles": int(n_cycles), "pilot": pilot}
     if arm in LATENT:
@@ -553,8 +553,9 @@ def search_job(arm: str, seed: int, scenario_index: int, out_dir: str, pilot: di
         model, _, _, bmeta = _build(cell, pilot, q, ds, out_dir)
         del ds
         model.dyn.load_state_dict(torch.load(wpath))
+        model.integrator = lad["integrator"]         # the ladder at rollout (R7): the same weights
         meta.update(weights={"file": os.path.basename(wpath), "sha256": _sha(wpath)}, autoencoder=bmeta["autoencoder"],
-                    h_steps=h_search, ladder=bmeta.get("ladder"))
+                    h_steps=h_search, ladder=lad)
 
         def predict(points):
             return latent_w_css(model, points, MATERIAL, h_search, q.get("batch"))

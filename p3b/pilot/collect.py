@@ -156,6 +156,17 @@ def _load(pieces_dir, name, stage, data_root=None, env_pins=None, ae_hashes=None
     return load_piece(pieces_dir, name, restrict(stage, _phase(name)), data_root, env_pins, ae_hashes)
 
 
+def _s_piece(pieces_dir, key, stage, data_root=None, env_pins=None, ae_hashes=None) -> dict:
+    """The s_ piece of `key`, refused unless it records the current DEFECT_FLAGS (author's decision 8): its defect
+    shares set the defect bound, which must count the flags H3a counts."""
+    from p3b.eval.rollout import DEFECT_FLAGS
+    v = _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins, ae_hashes)
+    if v.get("defect_flags") != list(DEFECT_FLAGS):
+        raise RuntimeError(f"s_{key}.json counted its defect shares with defect flags {v.get('defect_flags')}, not "
+                           f"the current {list(DEFECT_FLAGS)}: rerun phase 3 under the current code")
+    return v
+
+
 def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), data_root=None,
           env_pins=None, ae_hashes=None) -> dict:
     """The stage after phase n (0 to 3): the previous stage's values of phases before n, plus phase n's.
@@ -190,7 +201,7 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
     elif n == 3:
         s["h_steps"] = {}
         for key in keys:
-            hc = _load(pieces_dir, f"s_{key}.json", s, data_root, env_pins, ae_hashes)["h_check"]
+            hc = _s_piece(pieces_dir, key, s, data_root, env_pins, ae_hashes)["h_check"]
             s["h_steps"][key] = rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hc.items()},
                                                      {int(k): v["stiff_ok"] for k, v in hc.items()})
         failed = [key for key in keys if s["h_steps"][key] is None]
@@ -207,7 +218,8 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
             raise RuntimeError(f"the chosen h of {redo} ({[s['h_steps'][k] for k in redo]}) differs from the "
                                f"provisional {_pieces.PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10): set "
                                f"PILOT_REVISION = \"{_pieces.REDO_REVISION}\" in p3b/pilot/pieces.py (provisional h "
-                               f"{_pieces.PILOT_H_BY_REVISION[_pieces.REDO_REVISION]}; every stage hash changes) and rerun "
+                               f"{_pieces.PILOT_H_BY_REVISION[_pieces.REDO_REVISION]}; every stage hash of phases 1 to 4 "
+                               f"changes, phase 0's does not), recollect stage 0 from its existing pieces and rerun "
                                f"phases 1 to 3"
                                + (f"; h_failed {failed}: no h of the grid passed for them (R7)" if failed else ""))
     else:
@@ -222,7 +234,7 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
     The defects are those of the chosen h of each key (review I4); a two-seed run with more than 5 %
     of its iterations skipped stops the pilot here (review I5). `data_root` as for stage."""
     data = {key: _load(pieces_dir, f"data_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
-    s_ = {key: _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
+    s_ = {key: _s_piece(pieces_dir, key, stage, data_root, env_pins, ae_hashes) for key in keys}
     two = {(a, sd): _load(pieces_dir, f"rows_{a}_s{sd}.json", stage, data_root, env_pins, ae_hashes)
            for a in ("U", "S", "Uq") for sd in TWO_SEEDS}
     for (a, sd), piece in two.items():

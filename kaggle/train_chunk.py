@@ -55,9 +55,9 @@ def decoder_for(c, choice: dict) -> tuple:
     return v["decoder"], int(v["d"])
 
 
-def all_cells(lad: dict, choice: dict | None = None) -> list:
+def all_cells(choice: dict | None = None) -> list:
     """The study's cells and the descriptive sensitivities' (p3b.train.cells.sensitivity_cells)."""
-    return cells(lad) + sensitivity_cells(lad, choice)
+    return cells() + sensitivity_cells(choice)
 
 
 def train_ae(c, out: str, choice: dict) -> str:
@@ -77,7 +77,7 @@ def train_ae(c, out: str, choice: dict) -> str:
 def cell_pilot(c, pilot: dict, choice: dict | None = None, ladder: dict | None = None) -> dict:
     """The pilot values one cell needs (per system and material where PREREG Section 10 says so), with d
     and the decoder from the full-data gate's choice (learned arms only), and the key's H3a fixes from `ladder`
-    (p3b.ladder.from_gate of h3a_gate.json; a retrained cell carries its own in Cell.ladder)."""
+    (p3b.ladder.from_gate of h3a_gate.json; every projected arm is rolled out under them, R7)."""
     key = pilot_key(c.system, c.material)
     th = pilot["thresholds"][key]
     kind, d = decoder_for(c, choice or {}) if c.arm not in SOLVER_ARMS else (None, None)
@@ -129,34 +129,34 @@ def main(argv=None):
     with open(a.pilot) as f:
         pilot = json.load(f)
     from p3b.ladder import from_gate
-    lad = from_gate(a.gate)                   # the H3a fixes per key (a pending record: the fixes to train under)
+    lad = from_gate(a.gate)                   # the H3a fixes per key (a pending record: those to evaluate under)
     if a.gate_ae:
-        spec = next(s for kind in ("mlp", "conv") for s in gate_specs(cells(lad), kind) if s["name"] == a.gate_ae)
+        spec = next(s for kind in ("mlp", "conv") for s in gate_specs(cells(), kind) if s["name"] == a.gate_ae)
         key = pilot_key(spec["system"], spec["material"])
-        c = next(c for c in cells(lad) if (c.system, c.material) == (spec["system"], spec["material"]))
+        c = next(c for c in cells() if (c.system, c.material) == (spec["system"], spec["material"]))
         print(gate_ae(spec, data_dir(c), a.out, css_cycle=int(pilot["css"][key])), flush=True)
         return
     with open(a.decoder_choice) as f:
         choice = json.load(f)
     if a.ae:
-        c = next(c for c in all_cells(lad, choice) if learned_with_ae(c) and ae_job_name(c) == a.ae)
+        c = next(c for c in all_cells(choice) if learned_with_ae(c) and ae_job_name(c) == a.ae)
         print(train_ae(c, a.out, choice), flush=True)
         return
     if a.floor:
         name, set_name = a.floor
-        c = next(c for c in cells(lad) if c.arm in LEARNED_WITH_AE and ae_job_name(c) == name)
+        c = next(c for c in cells() if c.arm in LEARNED_WITH_AE and ae_job_name(c) == name)
         with open(a.gate) as f:
             gate = json.load(f)
         print(floor_cell(c, set_name, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate), flush=True)
         return
     if a.decoder_ood:
-        c = next(c for c in cells(lad) if c.arm in LEARNED_WITH_AE and ae_job_name(c) == a.decoder_ood)
+        c = next(c for c in cells() if c.arm in LEARNED_WITH_AE and ae_job_name(c) == a.decoder_ood)
         with open(a.gate) as f:
             gate = json.load(f)
         print(decoder_ood_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate), flush=True)
         return
     if a.cost:
-        c = next(c for c in cells(lad) if job_name(c) == a.cost)
+        c = next(c for c in cells() if job_name(c) == a.cost)
         with open(a.gate) as f:
             gate = json.load(f)
         print(cost_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate, weights_from=a.weights_from),
@@ -164,13 +164,13 @@ def main(argv=None):
         return
     if a.evaluate:
         name, set_name = a.evaluate
-        c = next(c for c in all_cells(lad, choice) if job_name(c) == name)
+        c = next(c for c in all_cells(choice) if job_name(c) == name)
         with open(a.gate) as f:
             gate = json.load(f)
         print(evaluate_cell(c, set_name, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate,
                             weights_from=a.weights_from), flush=True)
         return
-    c = next(c for c in all_cells(lad, choice) if job_name(c) == a.cell)
+    c = next(c for c in all_cells(choice) if job_name(c) == a.cell)
     print(train_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), deadline=deadline,
                      resume_from=a.resume_from),
           flush=True)
