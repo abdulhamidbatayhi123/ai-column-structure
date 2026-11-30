@@ -310,9 +310,11 @@ def notes(u_rows: dict, s_rows: dict, hyp_stat: dict | None = None) -> dict:
     return {"capped_pairs": capped, "caveats": CAVEATS}
 
 
-def collect_ae(pieces_dir, dst, env_pins=None) -> list:
+def collect_ae(pieces_dir, dst, env_pins=None, revision=None) -> list:
     """The phase-1 autoencoders (ae_*_pilot_s*.pt) from the downloaded pieces into dst
-    (results/pilot_ae/, which kaggle/make_kit.py puts in the kit for phases 2 to 4)."""
+    (results/pilot_ae/, which kaggle/make_kit.py puts in the kit for phases 2 to 4). With `revision`, only downloads
+    of kernels named for that revision (`-<revision>-` in a path component) are taken: copies from earlier revisions
+    are ignored. dst keeps only the collected files (stale autoencoders are removed, so the kit never carries them)."""
     dst = Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
     from p3b.pilot.pieces import _sha_file
@@ -320,7 +322,12 @@ def collect_ae(pieces_dir, dst, env_pins=None) -> list:
     for p in sorted(Path(pieces_dir).rglob("ae_*_pilot_s*.pt")):
         if not _pinned(p, pieces_dir, env_pins):          # PREREG 11: only the pinned environment's autoencoders
             continue
+        if revision is not None and not any(f"-{revision}-" in part for part in p.parts):
+            continue                                      # another revision's kernel
         by_name.setdefault(p.name, set()).add((_sha_file(p), p))
+    for old in dst.glob("ae_*_pilot_s*.pt"):
+        if old.name not in by_name:
+            old.unlink()
     out = []
     for name, copies in sorted(by_name.items()):
         if len({sha for sha, _ in copies}) > 1:              # a stale autoencoder of an earlier stage

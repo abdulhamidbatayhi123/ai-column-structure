@@ -54,7 +54,8 @@ def main(argv):
         print(json.dumps(s, sort_keys=True))
     elif cmd == "ae":
         dst = argv[2] if len(argv) > 2 else os.path.join(ROOT, "results", "pilot_ae")
-        for p in collect.collect_ae(argv[1], dst, env_pins=ENV_PINS):
+        from p3b.pilot.pieces import PILOT_REVISION
+        for p in collect.collect_ae(argv[1], dst, env_pins=ENV_PINS, revision=PILOT_REVISION):
             print(p.name)
     elif cmd == "final":
         path = argv[3] if len(argv) > 3 else os.path.join(ROOT, "results", "pilot_stage.json")
