@@ -38,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 from p3b.design import chunk_indices  # noqa: E402
+from kaggle import slots  # noqa: E402  (the shared account's live slot gate)
 
 
 def chunk_indices_list(items: list, n: int) -> list[list]:
@@ -492,6 +493,7 @@ def main(jobs_file: str) -> None:
             if s is None:
                 continue
             if s in ("COMPLETE", "ERROR", "CANCEL_ACKNOWLEDGED"):
+                slots.unmark(k["name"])                 # the kernel ended: its slot marker goes
                 # a kernel that ended with ERROR or was cancelled (e.g. one crashed member of a pack, or a
                 # session limit) is collected like a COMPLETE one: finished members are kept, sessions that
                 # left a RESUME.json continue, and only what is missing is flagged, once (T10 review M1)
@@ -532,11 +534,12 @@ def main(jobs_file: str) -> None:
                         flag(k, f"is {s} without its expected output or a usable RESUME.json"
                                 if s == "COMPLETE" else
                                 f"ended with status {s} without its expected output or a usable RESUME.json")
-            elif s == "ABSENT" and k["name"] not in pushed and busy < MAX_RUNNING and ready(k, done):
+            elif s == "ABSENT" and k["name"] not in pushed and busy < MAX_RUNNING and ready(k, done)                     and slots.may_push():               # the shared account's live slot gate (captain, 2026-11-30)
                 if "commands" in k:                         # mount the dependencies' final kernels (T8 RS-3)
                     point_sources(k, spec["kit_slug"], producer)
                 out = run("kernels", "push", "-p", k["dir"])
                 if "successfully pushed" in out.lower():
+                    slots.mark(k["name"])
                     pushed.add(k["name"])
                     busy += 1
                     log(f"{k['name']} pushed")

@@ -15,3 +15,15 @@ def _restore_sys_path():
     saved = list(sys.path)
     yield
     sys.path[:] = saved
+
+
+@pytest.fixture(autouse=True)
+def _offline_slot_gate(monkeypatch, tmp_path):
+    """Tests never ask the live Kaggle slot counter (kaggle/slots.py) and never write real slot markers: the gate
+    allows every push and markers go to a temporary folder. tests/test_slot_gate.py overrides this stub."""
+    try:
+        from kaggle import slots
+    except Exception:                                    # noqa: BLE001 (a test that cannot import kaggle/ needs no stub)
+        return
+    monkeypatch.setattr(slots, "_live_decision", lambda: (True, {"n_active": 0}))
+    monkeypatch.setattr(slots, "MARKERS", tmp_path / "kaggle_slots")

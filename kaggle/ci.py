@@ -98,7 +98,11 @@ def _cli(*args, tries: int = 6) -> str:
 def push(commit: str, args: list, wait: int = 300) -> str:
     """Push the kernel, waiting while Kaggle's CPU sessions are all taken (other projects share them)."""
     d = write_kernel(commit, args, os.path.join(HERE, "build", "ci"))
+    from kaggle import slots                        # the shared account's live slot gate (captain, 2026-11-30)
     while True:
+        if not slots.may_push():                    # fewer than 5 live kernels on the account, else wait
+            time.sleep(wait)
+            continue
         out = _cli("kernels", "push", "-p", d)
         if "Maximum batch CPU session count" not in out:
             break
@@ -107,6 +111,7 @@ def push(commit: str, args: list, wait: int = 300) -> str:
     print(last)
     if "successfully pushed" not in out:
         raise RuntimeError(f"push failed: {last}")
+    slots.mark(os.path.basename(d))
     return os.path.basename(d)
 
 
@@ -115,6 +120,8 @@ def fetch(name: str, poll: int = 60) -> int:
     while True:
         s = _cli("kernels", "status", ref)
         if "COMPLETE" in s or "ERROR" in s or "CANCEL" in s:
+            from kaggle import slots
+            slots.unmark(name)                      # the kernel ended: its slot marker goes
             break
         if "404" in s or "Not Found" in s:
             print(f"{ref}: Kaggle does not know this kernel ({s.strip().splitlines()[-1]})")
