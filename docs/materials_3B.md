@@ -64,18 +64,26 @@ formulation states (Section 3.4).
 | | concentration-based heat (used, = −ΔH) | pressure-based Q_st (check) | data |
 |---|---|---|---|
 | MOF-303 | 51.3 kJ mol⁻¹ (51.1 to 51.7 over three uptake levels) | 53.8 kJ mol⁻¹ | step positions at 10, 25, 35, 50 °C, SI Fig. S17, digitised by Paper 3A |
-| Al-fumarate | 48.5 kJ mol⁻¹ | 51.1 kJ mol⁻¹ | step positions 0.25, 0.28, 0.33 at 30, 40, 60 °C (Laurenz et al. 2020, a coating) |
+| Al-fumarate | 48.5 kJ mol⁻¹ | 51.1 kJ mol⁻¹ | step positions 0.25, 0.28, 0.33 at 30, 40, 60 °C (Laurenz et al. 2020: silicone-bound coating of commercial Al-fumarate; values about 0.25, 0.28, 0.33 to two decimals) |
 
 Independent checks:
 - **MOF-303.** The pressure-based value, 53.8 kJ mol⁻¹, lies inside the plateau of the
   Clausius-Clapeyron Q_st curve in SI Fig. S25 (about 51 to 54 kJ mol⁻¹).
-- **Al-fumarate.** Laurenz et al. report 52.2 ± 1.0 kJ mol⁻¹, close to the pressure-based
-  51.1 kJ mol⁻¹.
+- **Al-fumarate.** Laurenz et al. measured a differential enthalpy of 52.2 ± 1.0 kJ mol⁻¹ (their Sec. 3.2,
+  from isotherm and isobar slopes on the coating), close to the pressure-based 51.1 kJ mol⁻¹. Hanikel et al.'s
+  isosteric heat for their powder (SI Fig. S26, 10 to 50 °C) has a plateau of about 50 to 51 kJ mol⁻¹ (read by
+  eye, not digitised). Rounding of the three reported step positions alone moves the concentration-based value
+  across about 47.3 to 49.4 kJ mol⁻¹ (an independent recomputation, 2026-11-30, gave 48.50 with the Magnus
+  saturation pressure and 48.32 with IAPWS).
 - **The earlier convention would have been wrong.** With ΔH = −Q_st (the first design), the
   model would move Al-fumarate's step to 0.38 RH at 60 °C against the measured 0.33.
 
-The Al-fumarate value rests on three step positions from a coated sample, so it has
-moderate confidence. MOF-303's rests on four temperatures from the same powder as the fit.
+The Al-fumarate value rests on three step positions from a silicone-bound (SilRes MP50E) coating of Basolite A520,
+whose only powder isotherm is at 40 °C; Laurenz et al. found no significant effect of the binder on equilibrium (Sec.
+3.1). Hanikel et al.'s isotherm (Fig. 2) is of an Al-fumarate synthesised in-house (their SI, Sec. S1), not of the
+commercial grade, so the two sources are different samples. The value has moderate confidence; it is kept because
+the independent values above agree with it within about 1 to 3 kJ mol⁻¹, a range whose effect on the step's shift
+with temperature is small, and changing it would regenerate every Al-fumarate trajectory. MOF-303's rests on four temperatures from the same powder as the fit.
 
 ## What this does not fix
 
@@ -94,5 +102,6 @@ moderate confidence. MOF-303's rests on four temperatures from the same powder a
   from Europe PMC (PMC6813556). SI Fig. S17 was digitised by Paper 3A (provenance in
   `verify/materials/data/PROVENANCE.md`).
 - Laurenz, Füldner, Schnabel, Schmitz, Energies 13, 3003 (2020), doi:10.3390/en13113003
-  (step positions and heat as reported in Paper 1's `research/water_mof_parameters.md`; its
-  full text was not reachable, so these values rest on the abstract and that record).
+  open access (CC BY). Full text read on 2026-11-30: coating of Basolite A520 with SilRes MP50E binder on AlMg3
+  plates (Sec. 2.1); inflection points about 0.25, 0.28, 0.33 at 30, 40, 60 °C (abstract, Sec. 3.1); differential
+  enthalpy 2.90 ± 0.05 MJ kg⁻¹ = 52.2 ± 1.0 kJ mol⁻¹ (Sec. 3.2).
