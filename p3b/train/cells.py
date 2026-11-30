@@ -59,15 +59,11 @@ class Cell:
     size: object
     seed: int
     evaluate_also: tuple = ()
-    ladder: tuple = ()          # the H3a fixes this cell is trained under (p3b.ladder; retrained arms only)
 
 
-def cells(ladder: dict | None = None) -> list:
-    """The study's cells; `ladder` {key: fixes} (p3b.ladder.from_gate) puts each key's H3a fixes on its retrained
-    arms (S, S-M, S-Pi, S-L), which then train under them with their own job names."""
-    from p3b.ladder import RETRAINED, check
-    from p3b.pilot.rules import pilot_key
-    ladder = ladder or {}
+def cells() -> list:
+    """The study's cells. The H3a ladder is rollout-only (R7, p3b.ladder): no cell is retrained under a fix, so the
+    cells and their job names do not depend on it."""
     out = []
     for arm, cols in DESIGN:
         for system, material, size, n in cols:
@@ -76,8 +72,7 @@ def cells(ladder: dict | None = None) -> list:
                 also = ("U+proj",)
             elif arm == "U+F":
                 also = ("U+F+proj",)
-            fixes = tuple(check(ladder.get(pilot_key(system, material), ()))) if arm in RETRAINED else ()
-            out += [Cell(arm, system, material, size, s, also, fixes) for s in range(n)]
+            out += [Cell(arm, system, material, size, s, also) for s in range(n)]
     return out
 
 
@@ -87,17 +82,33 @@ _MAT = {"MOF-303": "-m303", "Al-fumarate": "-alf", None: ""}
 _SENS = {"noise": "noise", "d+": "dplus", "aemse": "aemse"}
 
 
+def base_arm(arm: str) -> str:
+    """The arm a cell trains: "S" for "S|noise" (a sensitivity cell), the arm itself otherwise."""
+    return arm.split("|")[0]
+
+
+def sens_kind(arm: str):
+    """The sensitivity of a cell ("noise", "d+", "aemse"), None for a design cell."""
+    return arm.split("|")[1] if "|" in arm else None
+
+
+def learned_with_ae(c) -> bool:
+    """Whether the cell's arm trains on a shared frozen autoencoder (sensitivity cells by their base arm)."""
+    return base_arm(c.arm) in LEARNED_WITH_AE
+
+
 def job_name(c: Cell) -> str:
     if "|" in c.arm:                                  # a sensitivity cell, e.g. "U|noise"
         base, kind = c.arm.split("|")
         return f"p3b-{_ARM[base]}{_SENS[kind]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
-    tag = f"-x{len(c.ladder)}" if c.ladder else ""          # retrained under the H3a ladder (p3b.ladder)
-    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}{tag}"
+    return f"p3b-{_ARM[c.arm]}-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
 
 
 def ae_job_name(c: Cell) -> str:
-    """The job that trains the autoencoder this cell shares (per system, material, size, seed)."""
-    return f"p3b-ae-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}"
+    """The job that trains the autoencoder this cell shares (per system, material, size, seed; a sensitivity's own
+    autoencoder per kind and seed, shared by the kind's arms)."""
+    kind = sens_kind(c.arm)
+    return f"p3b-ae-{c.system.lower()}{_MAT[c.material]}-{c.size}-s{c.seed}" + (f"-{_SENS[kind]}" if kind else "")
 
 
 SOLVER_ARMS = ("C", "MUSCL-C", "C+L")
@@ -120,18 +131,50 @@ def _removed_by(step: str, c: Cell) -> bool:
 
 
 # ---- sensitivities and the ceiling's fixed costs ----------------------------------------------------
-def sensitivity_cells() -> list:
-    """The descriptive sensitivities (PREREG Section 6) as cells for the ceiling model: degraded
-    data (1 % multiplicative noise on the stored fields, size 32; U, U+F, S; 3 seeds) and the next
-    passing latent dimension (U, U+F, S; full data; 3 seeds); and the autoencoder loss (R1: U and S
-    with a plain-MSE autoencoder of the same d; full data; 3 seeds)."""
+def sensitivity_cells(choice: dict | None = None) -> list:
+    """The descriptive sensitivities (PREREG Section 6) as cells, run on A-primary: degraded data (1 %
+    multiplicative noise on the stored fields, size 32; U, U+F, S; 3 seeds; `degraded`), the next passing latent
+    dimension (U, U+F, S; full data; 3 seeds; d = decoder_choice's d_next), and the autoencoder loss (R1, R7: U and
+    S with a plain-MSE autoencoder of the same d; full data; 3 seeds; always run, its decoder gate recorded).
+    Each kind and seed has its own autoencoder job (ae_job_name). Like every projected arm, the S cells are rolled
+    out under the key's H3a fixes (pilot["ladder"]) with their own weights. `choice` (decoder_choice.json): with no
+    passing d above the chosen one (d_next None) the latent-dimension sensitivity has no cells (it cannot be
+    produced)."""
+    from p3b.pilot.rules import pilot_key
+    key = pilot_key(*PRIMARY)
+    no_dplus = choice is not None and (choice.get(key) or {}).get("d_next") is None
     out = []
+
+    def add(arm, kind, size):
+        return [Cell(f"{arm}|{kind}", *PRIMARY, size, s) for s in range(3)]
     for arm in ("U", "U+F", "S"):
-        out += [Cell(f"{arm}|noise", *PRIMARY, 32, s) for s in range(3)]
-        out += [Cell(f"{arm}|d+", *PRIMARY, "full", s) for s in range(3)]
+        out += add(arm, "noise", 32)
+        if not no_dplus:
+            out += add(arm, "d+", "full")
     for arm in ("U", "S"):
-        out += [Cell(f"{arm}|aemse", *PRIMARY, "full", s) for s in range(3)]
+        out += add(arm, "aemse", "full")
     return out
+
+
+# ---- degraded data (PREREG 6, descriptive sensitivity) ----------------------------------------------------------
+NOISE = 0.01                    # 1 % multiplicative noise on the stored fields
+NOISE_SEED = 310_500            # + the cell's seed: one draw per seed, shared by the kind's arms and autoencoder
+
+
+def _degrade_X(X, system: str, seed: int):
+    """X with every stored state channel multiplied by (1 + NOISE z), z standard normal (numpy default_rng(NOISE_SEED
+    + seed)), in physical units: system A stores logs (log c, log x, log T and the outlet's), so log(1 + NOISE z) is
+    added; system B stores temperatures, which are multiplied."""
+    import numpy as np
+    z = torch.as_tensor(np.random.default_rng(NOISE_SEED + int(seed)).standard_normal(tuple(X.shape)), dtype=X.dtype)
+    return X + torch.log1p(NOISE * z) if system == "A" else X * (1.0 + NOISE * z)
+
+
+def degraded(ds, seed: int):
+    """The training Dataset with 1 % multiplicative noise on its stored state (_degrade_X); times, inputs and the
+    reference quantities (W_ref, N_true, E_true) are kept. The input is not modified."""
+    import dataclasses
+    return dataclasses.replace(ds, X=_degrade_X(ds.X, ds.system, seed))
 
 
 def _removed_by_sens(step: str, c: Cell) -> bool:
@@ -150,7 +193,7 @@ CEILING_H = 1300.0     # Kaggle session hours (PREREG Section 11, revision R2, 2
 def plan_reductions(spent_h: float, remaining: list, cost_h: dict, ceiling_h: float = CEILING_H,
                     fixed_h: float = 0.0) -> list:
     """The reduction steps, in order, needed so that spent + fixed costs (autoencoder and H6 jobs)
-    + the projected cost of the remaining cells fits under the ceiling; all seven if even that does
+    + the projected cost of the remaining cells fits under the ceiling; all eight (REDUCTION_ORDER) if even that does
     not fit (the never-reduced core then runs and the excess is reported)."""
     steps = []
     for step in [None] + REDUCTION_ORDER:
@@ -317,7 +360,49 @@ def _autoencoder_for(pilot: dict, n_state: int, d: int, n_cells: int, system: st
 
 
 def _ae_file(cell) -> str:
-    return f"ae_{cell.system}_{cell.material}_{cell.size}_s{cell.seed}.pt"
+    kind = sens_kind(cell.arm)
+    return f"ae_{cell.system}_{cell.material}_{cell.size}_s{cell.seed}" + (f"_{_SENS[kind]}" if kind else "") + ".pt"
+
+
+def _train_set(cell, data_dir: str, q: dict) -> tuple:
+    """(training Dataset, design indices) of a cell: the training files (_train_files), degraded for the degraded-data
+    sensitivity (the same noise at training, at evaluation and in its autoencoder job)."""
+    from p3b.latent.data import load_set
+    files, idx = _train_files(data_dir, cell.size, _pool_size(cell, q))
+    ds = load_set(files)
+    return (degraded(ds, cell.seed) if sens_kind(cell.arm) == "noise" else ds), idx
+
+
+def train_cell_ae(cell, ds, std, decoder: str, d: int, q: dict | None = None):
+    """The cell's shared autoencoder trained on its training Dataset (PREREG 4; R1 loss, or plain MSE, balance weight
+    0, for the autoencoder-loss sensitivity). The autoencoder job (kaggle/train_chunk.py --ae) trains it here."""
+    from p3b.latent.autoencoder import fit_autoencoder, make_autoencoder
+    q = q or {}
+    n_ch, n_out = layout(cell.system)
+    torch.manual_seed(cell.seed)
+    ae = make_autoencoder(decoder, ds.n_cells, n_ch, n_out, int(d), width=q.get("ae_width", 256))
+    kw = {"weight": 0.0} if sens_kind(cell.arm) == "aemse" else {}
+    fit_autoencoder(ae, ds, std, _physics(cell.system, cell.material, ds), epochs=q.get("ae_epochs", 60),
+                    seed=cell.seed, **kw)
+    return ae
+
+
+def ae_gate_record(cell, ae, std, data_dir: str, css_cycle: int, q: dict | None = None) -> dict:
+    """The decoder gate (PREREG 5.1) of a cell's autoencoder, scored as the full-data gate scores it (gate_ae): on
+    validation, and on long validation at cycles 40 to 60 when the cyclic steady state is after cycle 6.
+    {"passed", "gate", "gate_long", "css_cycle", "passed_long"?}; "passed" needs both where both were scored."""
+    from p3b.latent.autoencoder import decoder_gate
+    from p3b.latent.data import load_set
+    q = q or {}
+    val = load_set(_set_files(data_dir, "validation"))
+    g = decoder_gate(ae, val, std, _physics(cell.system, cell.material, val))
+    out = {"gate": g, "gate_long": None, "passed": bool(g["passed"]), "css_cycle": int(css_cycle)}
+    if css_cycle > 6:
+        lv = _cycles_from(load_set(_set_files(data_dir, "long_validation")), q.get("long_from", 39))
+        out["gate_long"] = decoder_gate(ae, lv, std, _physics(cell.system, cell.material, lv))
+        out["passed_long"] = bool(out["gate_long"]["passed"])
+        out["passed"] = out["passed"] and out["passed_long"]
+    return out
 
 
 def _copy_session(src: str, out_dir: str, names, required=()) -> dict:
@@ -369,6 +454,16 @@ def _write_resume(out_dir: str, cell, stopped_at: int, iterations: int, ckpt: st
     return path
 
 
+def _trained_meta(cell, root: str) -> dict:
+    """The meta of the cell's training results file under `root` (exactly one copy)."""
+    hits = glob.glob(os.path.join(str(root), "**", job_name(cell) + ".json"), recursive=True)
+    if len(hits) != 1:
+        raise (FileNotFoundError if not hits else RuntimeError)(
+            f"{job_name(cell)}.json found {len(hits)} times under {root} (expected one)")
+    with open(hits[0]) as f:
+        return json.load(f)["meta"]
+
+
 def _find_weights(cell, root: str) -> str:
     """The cell's trained weights under `root` (an evaluation kernel's inputs, or the training output):
     exactly one copy, whose SHA-256 is the one its training results file recorded (T8 RS-3)."""
@@ -403,8 +498,9 @@ def _load_ae(cell, ae, out_dir, pilot, q, std, ds):
         return {"file": ae_file, "source": found[0], "sha256": _sha(found[0])}
     if not q or q.get("require_ae"):
         raise FileNotFoundError(f"shared autoencoder {ae_file} not found (its autoencoder job must run first)")
+    kw = {"weight": 0.0} if sens_kind(cell.arm) == "aemse" else {}          # the plain-MSE sensitivity (R1)
     fit_autoencoder(ae, ds, std, _physics(cell.system, cell.material, ds), epochs=q.get("ae_epochs", 60),
-                    seed=cell.seed)
+                    seed=cell.seed, **kw)
     path = os.path.join(out_dir, ae_file)
     torch.save(ae.state_dict(), path)
     return {"file": ae_file, "source": "trained here (quick)", "sha256": _sha(path)}
@@ -425,10 +521,11 @@ def _build(cell, pilot, q, ds, out_dir):
     d = int(pilot["d"])
     widths = ({a: q["width"] for a in ("U", "U-long", "P", "U+F", "FNO", "S", "S-L", "S-M", "S-Pi")}
               if "width" in q else matched_widths(d, k, cell.system, nc, n_ch, n_out))
-    width = widths[cell.arm]
-    kind = "U" if cell.arm == "U-long" else cell.arm
+    base = base_arm(cell.arm)                     # a sensitivity cell trains its base arm (PREREG 6)
+    width = widths[base]
+    kind = "U" if base == "U-long" else base
     from p3b.ladder import config as ladder_config
-    lad = ladder_config(cell.arm, cell.ladder, pilot.get("h_steps"), pilot.get("kappa"))   # the cell's own fixes
+    lad = ladder_config(base, (), pilot.get("h_steps"), pilot.get("kappa"))   # training: the base (R7 rollout-only)
     phys = _physics(cell.system, cell.material, ds)
     ae_meta, ae, lf, terms = None, None, None, None
     torch.manual_seed(cell.seed)
@@ -476,7 +573,6 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
     from pathlib import Path
 
     from p3b.eval.evaluate import write_results
-    from p3b.latent.data import load_set
     from p3b.resume import check_resume
     from p3b.train.trainer import TrainConfig, train
     q = quick or {}
@@ -486,8 +582,7 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
                             resume_from=resume_from)
     ckpt = os.path.join(out_dir, job_name(cell) + "_ckpt.pt")
     prev = _resume_cell(resume_from, out_dir, ckpt, [_ae_file(cell)])
-    train_files, train_idx = _train_files(data_dir, cell.size, _pool_size(cell, q))
-    ds = load_set(train_files)
+    ds, train_idx = _train_set(cell, data_dir, q)
     arm, phys, terms, meta = _build(cell, pilot, q, ds, out_dir)
     if cell.arm == "U-long":
         if "iterations_ulong" not in pilot:
@@ -498,7 +593,7 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
     fp = _cell_fingerprint(cell, pilot, q, iters, meta["autoencoder"])
     if prev is not None:
         check_resume(prev, fp)
-    hist = train(arm, ds, TrainConfig(lr=pilot["lr"][cell.arm], iterations=iters, seed=cell.seed,
+    hist = train(arm, ds, TrainConfig(lr=pilot["lr"][base_arm(cell.arm)], iterations=iters, seed=cell.seed,
                                       h_steps=meta["ladder"]["h_steps"], n_windows=q.get("n_windows", 8),
                                       n_steps=q.get("n_steps", 20), checkpoint=ckpt, deadline=deadline))
     if "stopped_at" in hist:                                   # the session ends; a later one resumes
@@ -506,6 +601,7 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
     wpath = os.path.join(out_dir, _weights_file(cell))
     torch.save(arm.dyn.state_dict(), wpath)
     rows = _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, VALIDATION_SETS)
+    _sensitivity_meta(cell, arm, data_dir, pilot, q, meta, rows)
     meta.update({"arm": cell.arm, "system": cell.system, "material": cell.material, "size": cell.size,
                  "seed": cell.seed, "params": hist["params"], "pilot": pilot, "iterations": iters,
                  "resumed_from": hist.get("resumed_from"),
@@ -516,6 +612,22 @@ def train_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, quick: dict
     path = os.path.join(out_dir, job_name(cell) + ".json")
     write_results(path, rows, meta)
     return Path(path)
+
+
+def _sensitivity_meta(cell, arm, data_dir, pilot, q, meta, rows, trained_meta=None) -> None:
+    """What a sensitivity cell records (PREREG 6; R7): the degraded-data cell its noise; the plain-MSE autoencoder
+    cell its autoencoder's decoder-gate outcome, in the meta ("ae_gate") and on every row ("ae_gate_passed"), scored
+    at training and copied from the training results file at evaluation (`trained_meta`)."""
+    kind = sens_kind(cell.arm)
+    if kind == "noise":
+        meta["degraded"] = {"noise": NOISE, "seed": NOISE_SEED + cell.seed}
+    elif kind == "aemse":
+        g = (trained_meta or {}).get("ae_gate")
+        if g is None:
+            g = ae_gate_record(cell, arm.ae, arm.std, data_dir, int(pilot["css"]), q)
+        meta["ae_gate"] = g
+        for r in rows:
+            r["ae_gate_passed"] = bool(g["passed"])
 
 
 def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
@@ -534,7 +646,8 @@ def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
             ev_kind = {"U+proj": "U+proj", "U+F+proj": "U+F+proj"}.get(name, arm.kind)
             lad = _ladder_of(cell, name, pilot)
             ev = Arm(ev_kind, arm.dyn, arm.ae, arm.std, arm.lf, terms=terms, integrator=lad["integrator"])
-            for r in evaluate(ev, ds, phys, n_cycles, lad["h_steps"], pilot["floors"], pilot["tau_S"], cell.seed):
+            for r in evaluate(ev, ds, phys, n_cycles, lad["h_steps"], pilot["floors"], pilot["tau_S"], cell.seed,
+                              tau_S_alt=pilot.get("tau_S_alt")):
                 r.update(arm=name, set=set_name, design_index=int(load_meta(files[r["trajectory"]])["point"]["index"]),
                          ladder=lad)
                 rows.append(r)
@@ -542,32 +655,20 @@ def _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, sets):
 
 
 def _ladder_of(cell, name: str, pilot: dict) -> dict:
-    """The ladder config of an evaluated arm: a retrained arm its cell's fixes, U+proj and U+F+proj the fixes in
-    pilot["ladder"] (the H3a record's at evaluation), every other arm none (p3b.ladder.config)."""
-    from p3b.ladder import RETRAINED
+    """The ladder config an evaluated arm is rolled out with: every projected arm (a sensitivity cell as its base
+    arm) under the fixes in pilot["ladder"] (the pending fixes on the validation sets, the final H3a record's on the
+    test sets), every other arm none (p3b.ladder.config). The fixes are rollout-only (R7): the weights are those
+    trained at the base."""
     from p3b.ladder import config as ladder_config
-    fixes = cell.ladder if name in RETRAINED else pilot.get("ladder", ())
-    return ladder_config(name, fixes, pilot["h_steps"], pilot.get("kappa"))
+    return ladder_config(base_arm(name), pilot.get("ladder", ()), pilot["h_steps"], pilot.get("kappa"))
 
 
-def _under_record(cell, pilot: dict, h3a, root: str | None):
-    """The pilot of a test-set evaluation: pilot["ladder"] set to the final H3a record's fixes; PermissionError when
-    a retrained arm's own fixes (and those its training results file recorded) differ from the record's (review M1)."""
-    from p3b.ladder import RETRAINED
+def _under_record(cell, pilot: dict, h3a, root: str | None = None):
+    """The pilot of a test-set evaluation: pilot["ladder"] set to the final H3a record's fixes (rollout-only, so any
+    trained cell can be evaluated under them)."""
     if h3a is None:
         return pilot
-    fixes = list(h3a["fixes"] or [])
-    if cell.arm in RETRAINED:
-        trained = list(cell.ladder)
-        if root is not None:
-            hits = glob.glob(os.path.join(str(root), "**", job_name(cell) + ".json"), recursive=True)
-            if hits:
-                with open(hits[0]) as f:
-                    trained = list((json.load(f)["meta"].get("ladder") or {}).get("fixes", trained))
-        if trained != fixes or list(cell.ladder) != fixes:
-            raise PermissionError(f"H3a: the record's fixes {fixes} differ from the ladder {list(cell.ladder)} "
-                                  f"(trained: {trained}) of {job_name(cell)}: retrain it under the record's fixes")
-    return dict(pilot, ladder=fixes)
+    return dict(pilot, ladder=list(h3a["fixes"] or []))
 
 
 def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot: dict, gate: dict,
@@ -575,14 +676,14 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
     """Evaluate a trained cell (its saved weights) on one named set. Test sets (test, long test,
     OOD) open only after H3a's final record for the cell's system and material (`gate`, h3a_gate.json:
     "pass", or "defect" once every fix of the ladder was applied; p3b.records.h3a_final, R6 item 6);
-    otherwise PermissionError. The record is stored in the meta ("h3a"). Writes out_dir/<job name>_<set>.json.
-    The weights are found under `weights_from` (an evaluation kernel's inputs, where its training
+    otherwise PermissionError. The record is stored in the meta ("h3a"). Writes out_dir/<job name>_<set>.json, or
+    <job name>_<set>_x<n>.json for a validation set re-evaluated under n fixes of the H3a ladder (pilot["ladder"],
+    kaggle/train_jobs.ladder_jobs). The weights are found under `weights_from` (an evaluation kernel's inputs, where its training
     kernel's output is mounted; out_dir when not given): exactly one copy, with the SHA-256 its
     training results file recorded (T8 RS-3)."""
     from pathlib import Path
 
     from p3b.eval.evaluate import write_results
-    from p3b.latent.data import load_set
     from p3b.pilot.rules import pilot_key
     q = quick or {}
     key = pilot_key(cell.system, cell.material)
@@ -592,16 +693,18 @@ def evaluate_cell(cell: Cell, set_name: str, data_dir: str, out_dir: str, pilot:
                             h3a=h3a)
     pilot = _under_record(cell, pilot, h3a, weights_from or out_dir)
     wpath = _find_weights(cell, weights_from or out_dir)
-    train_files, _ = _train_files(data_dir, cell.size, _pool_size(cell, q))
-    ds = load_set(train_files)
+    ds, _ = _train_set(cell, data_dir, q)
     arm, phys, terms, meta = _build(cell, pilot, q, ds, out_dir)
     arm.dyn.load_state_dict(torch.load(wpath))
     rows = _evaluate_sets(cell, arm, phys, terms, data_dir, pilot, q, (set_name,))
+    if sens_kind(cell.arm):
+        _sensitivity_meta(cell, arm, data_dir, pilot, q, meta, rows, _trained_meta(cell, weights_from or out_dir))
     meta.update({"arm": cell.arm, "system": cell.system, "material": cell.material, "size": cell.size,
                  "seed": cell.seed, "set": set_name, "pilot": pilot, "h3a": h3a,
                  "weights": {"file": _weights_file(cell), "sha256": _sha(wpath)}})
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{job_name(cell)}_{set_name}.json")
+    n_fix = len(pilot.get("ladder") or ()) if set_name in VALIDATION_SETS else 0
+    path = os.path.join(out_dir, f"{job_name(cell)}_{set_name}" + (f"_x{n_fix}" if n_fix else "") + ".json")
     write_results(path, rows, meta)
     return Path(path)
 
@@ -738,7 +841,8 @@ def _solver_cell(cell, data_dir, out_dir, pilot, q, sets, train: bool, deadline:
                 why[("C+L", j)] = f["reason"]
             meta_extra.setdefault("rollout_report", {})[set_name] = report
         n_cycles = q.get("n_cycles", ds.X.shape[1])
-        for r in evaluate_files(by_arm, ds, phys, n_cycles, cell.seed, pilot.get("floors"), pilot.get("tau_S")):
+        for r in evaluate_files(by_arm, ds, phys, n_cycles, cell.seed, pilot.get("floors"), pilot.get("tau_S"),
+                                tau_S_alt=pilot.get("tau_S_alt")):
             r.update(set=set_name, design_index=int(points[r["trajectory"]]["index"]),
                      failure_reason=why.get((r["arm"], r["trajectory"])))
             rows.append(r)

@@ -63,23 +63,25 @@ def rank_deficient(Js, rank_tol: float = RANK_TOL):
 
 def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL, tol: float = 1e-12,
                     scale=None, differentiable: bool | None = None):
-    """Gauss-Newton with the row-scaled pseudo-inverse, until |cons(z) - target| <= tol * scale for
+    """Gauss-Newton with the row-scaled pseudo-inverse, until |cons(z) - target| <= tol * (|target| + scale) for
     every constraint of every sample, or after `iters` updates. Each sample stops updating once it
     meets the tolerance, so its result does not depend on the other samples of the batch.
 
-    `scale` (batch, m) is the physical scale of each constraint (the violation-metric
-    normalisation, PREREG 5); default |target|. The iterations run without a graph. If
+    `scale` (batch, m) is the physical normaliser of each constraint (the violation metric's: energy scale, feed
+    water; PREREG 5), an absolute floor of the convergence test (R7, author's decision 5): a target near 0 (system B's
+    energy) converges at |c - target| <= tol x scale, and the test is unchanged where |target| dominates; without
+    it, the relative test tol x |target| alone. The iterations run without a graph. If
     `differentiable` (default: gradients enabled and z or target requires grad), the returned z
     carries the first-order gradient of the projection at the converged point z*:
         z = z* - J+ (cons(z*) - target) + (I - J+ J)(z_in - z_in.detach()),
     exact for linear constraints; for curved ones the error is the curvature times the distance
-    projected. Returns (z, info) with per-sample "residual" (largest |cons - target| / scale),
+    projected. Returns (z, info) with per-sample "residual" (largest |cons - target| / (|target| + scale)),
     "converged" and "rank_deficient" (formulation 5.3, case (i); counted, never hidden).
     """
     if differentiable is None:
         differentiable = torch.is_grad_enabled() and (z.requires_grad or target.requires_grad)
     td = target.detach()
-    sc = td.abs() if scale is None else scale.detach().expand_as(td)
+    sc = td.abs() if scale is None else td.abs() + scale.detach().to(td.dtype).expand_as(td)
     sc = torch.where(sc > 0, sc, torch.full_like(sc, 1e-300))
     zs = z.detach()
     deficient = torch.zeros(z.shape[0], dtype=torch.bool)

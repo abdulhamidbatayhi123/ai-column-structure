@@ -75,6 +75,13 @@ def test_pilot_dry_run_end_to_end(gen, tmp_path):
     paths = collect.final(pieces, inputs, stage, keys=(KEY,), hyp_stat=STAT, draws=200, data_root=data)
     assert len(paths) == 11                     # ten Section 10 inputs + decoder_gate_conv.json (PREREG 4)
     pr = _load("scripts/pilot_rules.py", "pilot_rules")
+    pc = inputs / "positive_control.json"
+    word = __import__("json").loads(pc.read_text())["word"]
+    assert word in ("SUPPORTED", "SMALL", "REFUTED", "REFUTED (REVERSED)", "INCONCLUSIVE")
+    if word not in ("SUPPORTED", "SMALL"):      # R7: the rules stop unless the control is SUPPORTED or SMALL
+        with pytest.raises(SystemExit, match="positive control"):
+            pr.main(str(inputs), str(tmp_path / "pilot_values.json"))
+        pc.write_text('{"word": "SUPPORTED"}')  # tiny models: the rest of the dry run as if it had passed
     out = pr.main(str(inputs), str(tmp_path / "pilot_values.json"))
     # tiny models may leave a rule without an admissible value (None), which the rules report as such
     assert set(out["sds"]) == {"H1", "H2", "H4", "H5"} and set(out["K"]) == {KEY} and set(out["lr"]) == set(LR_ARMS)

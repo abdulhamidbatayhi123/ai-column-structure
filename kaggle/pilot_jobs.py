@@ -19,8 +19,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from p3b import envcheck  # noqa: E402
-from p3b.pilot.pieces import (KEYS, LR_ARMS, PILOT_REVISION, PRIMARY_KEY, TWO_SEEDS, _tag, load_stage,  # noqa: E402
-                              restrict, stage_sha)
+from p3b.pilot.pieces import (KEYS, LR_ARMS, PILOT_REVISION, PRIMARY_KEY, TWO_SEEDS, _tag,  # noqa: E402,F401
+                              load_stage, restrict, revision_of, stage_sha)
 
 KIT = "abdulhamidbatayhi/p3b-reference-kit"
 
@@ -62,7 +62,8 @@ def _ae(key: str, seed: int, suffix: str) -> dict:
 def phase_jobs(phase: int, stage: dict | None = None, kit_slug: str = KIT) -> dict:
     env = envcheck.env_spec(os.path.join(ROOT, "requirements.txt"))
     # pilot revision, stage and pinned environment (p3b/envcheck.py) in the name: a rerun under any of them is new
-    x = f"{PILOT_REVISION}-{stage_sha(restrict(stage or {}, phase))[:6]}-e{env['kernel'][-4:]}"
+    st = restrict(stage or {}, phase)                # phase 0 under the base revision (the h redo keeps it)
+    x = f"{revision_of(st)}-{stage_sha(st)[:6]}-e{env['kernel'][-4:]}"
     jobs = []
     if phase == 0:
         jobs += [_job(f"data-{k}", f"data_{k}.json", x) for k in KEYS]

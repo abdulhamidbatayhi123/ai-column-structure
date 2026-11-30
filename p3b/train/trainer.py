@@ -94,6 +94,8 @@ class TermsStandardiser:
 class Arm:
     """A learned arm in training: its dynamics module and how it steps."""
 
+    accepts_phys_scale = True          # p3b.eval.rollout passes the violation normalisers (R7, decision 5)
+
     def __init__(self, kind: str, dyn, ae, std, lf, terms: TermsStandardiser | None = None, integrator: str = "rk4"):
         if kind not in KINDS:
             raise ValueError(f"unknown arm kind {kind!r}; known: {KINDS}")
@@ -105,10 +107,14 @@ class Arm:
         if kind.startswith("U+F") and terms is None:
             raise ValueError("U+F needs a TermsStandardiser")
 
-    def step(self, z, feat, raw, dt, h_steps: int, track: bool = False):
+    def step(self, z, feat, raw, dt, h_steps: int, track: bool = False, phys_scale=None):
         """Advance one snapshot interval; returns (z, info or None). With `track`, info also holds
         the interval's port integrals Q_E, Q_N (A), Q_S summed over its RK4 steps, each taken on the
-        arm's own stages (the discrete balance of PREREG 5), for the violation counts."""
+        arm's own stages (the discrete balance of PREREG 5), for the violation counts. `phys_scale` (batch, m): the
+        physical normalisers of the projection's constraints (E, N for A; E for B), the absolute floor of its
+        convergence test (p3b.latent.integrate.balance_project; R7); None in training. Boolean flags of the
+        substeps are OR-ed (a defect in any substep), "..._converged" AND-ed (every substep converged)."""
+        kw = {} if phys_scale is None else {"scale": phys_scale}
         if self.kind == "FNO":
             return self.dyn(z, feat, dt[:, 0]), None
         h = dt / h_steps
@@ -116,9 +122,11 @@ class Arm:
         for _ in range(h_steps):
             if self.kind in PROJECTED:
                 if self.integrator == "discrete-gradient":
-                    z, fl = dg_structured_step(self.dyn, z, feat, raw, h)
+                    z, fl = dg_structured_step(self.dyn, z, feat, raw, h, **kw)
                 else:
-                    z, fl = structured_step(self.dyn, z, feat, raw, h)
+                    z, fl = structured_step(self.dyn, z, feat, raw, h, **kw)
+                if "projection_converged" in fl:     # R7: an unconverged projection in any step is a defect
+                    fl = {**fl, "projection_unconverged": ~fl["projection_converged"]}
             else:
                 if self.kind.startswith("U+F"):
                     f = lambda x: self.dyn(x, feat, self.terms.transform(self.lf.evaluate(x, raw)))  # noqa: E731
@@ -126,12 +134,14 @@ class Arm:
                     f = lambda x: self.dyn(x, feat)  # noqa: E731
                 if self.kind.endswith("+proj"):          # U+proj, U+F+proj: S's projection, no retraining
                     if self.integrator == "discrete-gradient":
-                        z, fl = dg_projected_step(f, z, raw, h, self.lf)
+                        z, fl = dg_projected_step(f, z, raw, h, self.lf, **kw)
                         info["dg_unconverged"] = info.get("dg_unconverged", fl["dg_unconverged"]) | fl["dg_unconverged"]
                     else:
-                        z, fl = projected_rk4_step(f, z, raw, h, self.lf)
+                        z, fl = projected_rk4_step(f, z, raw, h, self.lf, **kw)
+                    if "converged" in fl:            # R7: an unconverged projection is a defect
+                        fl = {**fl, "unconverged": ~fl["converged"]}
                     fl = {k_: v for k_, v in fl.items()
-                          if k_ in ("Q_E", "Q_N", "Q_S", "rank_deficient")}
+                          if k_ in ("Q_E", "Q_N", "Q_S", "rank_deficient", "unconverged")}
                     for k_, v in fl.items():
                         if k_.startswith("Q_"):
                             info[k_] = info[k_] + v if k_ in info else v
@@ -150,7 +160,10 @@ class Arm:
                 if k.startswith("Q_"):
                     info[k] = info[k] + v if k in info else v
                 elif v.dtype == torch.bool:
-                    info[k] = info[k] | v if k in info else v
+                    if k in info:
+                        info[k] = info[k] & v if k.endswith("_converged") else info[k] | v
+                    else:
+                        info[k] = v
                 elif k in ("residual_deficit", "projection_residual"):
                     info[k] = torch.maximum(info[k], v) if k in info else v
         return z, (info or None)

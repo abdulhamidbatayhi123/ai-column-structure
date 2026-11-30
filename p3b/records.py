@@ -10,8 +10,9 @@ h3a_gate.json (R6 item 6; read by kaggle/train_chunk.py --gate, cells.evaluate_c
   fixes: the fixes of the H3a ladder (PREREG 6, H3a; H3A_LADDER) applied to every projected arm, in the ladder's
   order. A record is FINAL, and the key's test sets open, when it is a bare "pass" (no fix) or a dict "pass" or
   "defect"; a dict record must list its fixes as a prefix of the ladder, and a "defect" the whole ladder (R6: a
-  defect is final once every fix has been applied; a bare "defect" lists no fixes and is refused, review M2). Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or
-  out of order) keeps the test sets closed. write_h3a_gate (scripts/records.py h3a) writes the dict form.
+  defect is final once every fix has been applied; a bare "defect" lists no fixes and is refused, review M2).
+  Anything else (no record, "pending", a defect with a fix still to apply, a fix outside the ladder or out of
+  order) keeps the test sets closed. write_h3a_gate (scripts/records.py h3a) writes the dict form.
 
 reference_gate.json (R6 item 5; scripts/check_reference_gate.py --record):
 
@@ -36,7 +37,8 @@ from __future__ import annotations
 import json
 import os
 
-H3A_LADDER = ("halve h", "discrete-gradient integrator", "kappa x 10")      # PREREG 6, H3a, in order
+# PREREG 6, H3a, in order; both fixes are rollout-only (R7, author's decision 4: kappa x 10 dropped, no retraining)
+H3A_LADDER = ("halve h", "discrete-gradient integrator")
 
 
 def _atomic_json(path, obj) -> None:
@@ -72,7 +74,7 @@ def h3a_final(gate: dict, key: str) -> dict:
         raise PermissionError(f"H3a: the record of {key} is {rec!r}, not final: its test sets stay closed")
     if tuple(fixes) != H3A_LADDER[:len(fixes)]:
         raise PermissionError(f"H3a: the fixes of {key} {fixes} are not the ladder {list(H3A_LADDER)} in order")
-    if rec == "defect" and len(fixes) < len(H3A_LADDER) and value.get("stopped") != "ceiling":   # R6 item 29
+    if rec == "defect" and len(fixes) < len(H3A_LADDER):       # the ladder is rollout-only: no ceiling stop (R7)
         raise PermissionError(f"H3a: {key} has a defect with fixes {list(H3A_LADDER[len(fixes):])} pending: "
                               f"its test sets stay closed")
     return {"record": rec, "fixes": fixes}
@@ -173,40 +175,79 @@ def write_cost(path, paths, latency_path=None) -> tuple:
     return thr, lat
 
 
-# ---- H3a derived from the flags (review M1 (c)) -----------------------------------------------------------------
+# ---- H3a derived from the rows (review M1 (c); R7 and the adversarial read of R7) --------------------------------
 H3A_SETS = ("validation", "long_validation")
+H3A_VIOLATION_SHARE = 1e-4      # PREREG 6, H3a (R7): entropy and balance violations, per snapshot interval
+H3A_CRITERIA = ("defect", "entropy", "balance")
+# the arms with the entropy (inequality) correction of Pi (formulation 5.3: port_projection), to which H3a's entropy
+# limit applies (author's decision 1): S, S-M and S-L; S-Pi, U+proj and U+F+proj have no correction
+ENTROPY_CORRECTED = ("S", "S-M", "S-L")
 
 
-def expected_projected_arms(key: str) -> tuple:
-    """The projected arms with cells for `key` (p3b.train.cells.cells: S, S-M, S-Pi, S-L and the evaluate-also twins
-    U+proj, U+F+proj), in p3b.ladder.PROJECTED_ARMS order."""
+def expected_projected_cells(key: str, reductions=()) -> dict:
+    """{projected arm: seeds} of `key`'s full-data cells (H3a is judged on them only; author's decision 2), from the
+    cell list after the reduction steps applied (p3b.train.cells.apply_reductions; a reduced arm is not demanded):
+    S, S-M, S-Pi, S-L and the evaluate-also twins U+proj (U's full-data cells) and U+F+proj (U+F's), in
+    p3b.ladder.PROJECTED_ARMS order."""
     from p3b.ladder import PROJECTED_ARMS
     from p3b.pilot.rules import pilot_key
-    from p3b.train.cells import cells
-    have = set()
-    for c in cells():
-        if pilot_key(c.system, c.material) == key:
-            have.add(c.arm)
-            have.update(c.evaluate_also)
-    return tuple(a for a in PROJECTED_ARMS if a in have)
+    from p3b.train.cells import apply_reductions, cells
+    have = {}
+    for c in apply_reductions(cells(), list(reductions)):
+        if pilot_key(c.system, c.material) == key and c.size == "full":
+            for arm in (c.arm,) + tuple(c.evaluate_also):
+                if arm in PROJECTED_ARMS:
+                    have.setdefault(arm, set()).add(c.seed)
+    return {a: sorted(have[a]) for a in PROJECTED_ARMS if a in have}
 
 
-def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, ceiling_ok: bool = True) -> dict:
-    """H3a for `key` from every per-cell results file under results_dir (any depth; decoder floors excluded): the
-    validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]); a row
-    is a defect when flags.any_defect / n_intervals (defect intervals per snapshot interval; PREREG 10, an interval
-    counts once if any defect flag is set) exceeds `defect_bound` (the key's pilot threshold). Returns
-    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "max_rate", "worst", "n_rows"}}:
-    "pending" lists `fixes` plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder.
-    With ceiling_ok False (the next fix's retraining does not fit under the ceiling with every reduction applied;
-    PREREG 11, R6 item 29), a would-be "pending" is the final {"record": "defect", "fixes", "stopped": "ceiling"}.
-    ValueError when a projected arm has no row under these fixes (H3a cannot be derived without it)."""
+def expected_projected_arms(key: str, reductions=()) -> tuple:
+    """The projected arms with full-data cells for `key` after the reductions (expected_projected_cells)."""
+    return tuple(expected_projected_cells(key, reductions))
+
+
+def _row_counts(p, r) -> dict:
+    """{criterion: (intervals counted, intervals)} of one projected row (author's decisions 1 to 3): defect intervals
+    (flags.any_defect, an interval counted once if any defect flag of p3b.eval.rollout.DEFECT_FLAGS is set in it) over
+    n_intervals, and for a failed rollout ALL its n_intervals; entropy-violation intervals (violations.S) and
+    balance-violation intervals (balance_violation_intervals) as recorded, over the row's scored intervals
+    (scored_intervals; n_intervals for rows written before it). A failed rollout with no scored interval has no
+    counts and contributes 0 of 0 to those two; any other row without counts cannot decide H3a (ValueError)."""
+    n = int(r["n_intervals"])
+    scored = int(r.get("scored_intervals", n))
+    failed = r.get("failed_cycle") is not None
+    viol = r.get("violations") or {}
+    s, b = viol.get("S"), r.get("balance_violation_intervals")
+    if s is None or b is None:
+        if not failed:
+            raise ValueError(f"{p}: a {r['arm']} {r['set']} row (trajectory {r.get('trajectory')}) without its "
+                             f"entropy or balance violation counts: H3a cannot be derived (R7)")
+        s, b = s or 0, b or 0
+    defect = n if failed else int((r.get("flags") or {}).get("any_defect", 0))
+    return {"defect": (defect, n), "entropy": (int(s), scored), "balance": (int(b), scored)}
+
+
+def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, reductions=()) -> dict:
+    """H3a for `key` (PREREG 6, H3a; R7; author's decisions 1 to 3 on its adversarial read) from every per-cell
+    results file under results_dir (any depth; decoder floors excluded): the validation and long-validation rows of
+    every expected full-data projected cell (expected_projected_cells after `reductions`), evaluated under `fixes`
+    (row["ladder"]["fixes"]). Every expected (arm, seed) must have rows on both sets. Rates are POOLED per arm and
+    set: the counted intervals summed over its trajectories and seeds over their summed intervals (_row_counts). The
+    key passes when every pooled rate is at most its limit: the defect rate at most `defect_bound` (the key's pilot
+    threshold), for every projected arm; the entropy-violation rate at most 1e-4, for the arms with the entropy
+    correction (ENTROPY_CORRECTED); the balance-violation rate at most 1e-4, for every projected arm. Returns
+    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "limits", "rates" {criterion:
+    {"<arm> <set>": rate}}, "max_rate", "worst" {criterion: {"arm", "set", "rate", "intervals"} | None}, "failed",
+    "n_rows", "cells"}}: "pending" lists `fixes` plus the next fix of the ladder (the projected arms are re-evaluated
+    under it with their trained weights), "defect" only after the whole ladder. ValueError when an expected cell has
+    no rows under these fixes, or a row lacks its counts."""
     import glob
     from p3b.ladder import check
     from p3b.pilot.rules import pilot_key
     fixes = check(fixes)
-    want = expected_projected_arms(key)
-    rows, seen = [], set()
+    want = expected_projected_cells(key, reductions)
+    pooled = {c: {} for c in H3A_CRITERIA}
+    seen, n_rows = set(), 0
     for p in glob.glob(os.path.join(results_dir, "**", "*.json"), recursive=True):
         try:
             doc = _load_json(p)
@@ -217,36 +258,53 @@ def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, ceiling_o
             continue
         if meta.get("system") is None or pilot_key(meta["system"], meta.get("material")) != key:
             continue
+        if str(meta.get("size")) != "full":                  # H3a is judged on the full-data cells only
+            continue
         for r in doc["rows"]:
-            if r.get("arm") in want and r.get("set") in H3A_SETS \
-                    and list((r.get("ladder") or {}).get("fixes", [])) == fixes:
-                if r.get("n_intervals") is None:
-                    raise ValueError(f"{p}: a {r['arm']} row without n_intervals")
-                rows.append(r)
-                seen.add(r["arm"])
-    missing = [a for a in want if a not in seen]
+            arm = r.get("arm")
+            if arm not in want or r.get("set") not in H3A_SETS:
+                continue
+            if list((r.get("ladder") or {}).get("fixes", [])) != fixes:
+                continue
+            if r.get("n_intervals") is None:
+                raise ValueError(f"{p}: a {arm} row without n_intervals")
+            counts = _row_counts(p, r)
+            for c in H3A_CRITERIA:
+                if c == "entropy" and arm not in ENTROPY_CORRECTED:
+                    continue
+                k, n = pooled[c].get((arm, r["set"]), (0, 0))
+                pooled[c][(arm, r["set"])] = (k + counts[c][0], n + counts[c][1])
+            seen.add((arm, int(r["seed"]), r["set"]))
+            n_rows += 1
+    missing = [f"{a} seed {s} ({set_name})" for a, seeds in want.items() for s in seeds for set_name in H3A_SETS
+               if (a, s, set_name) not in seen]
     if missing:
-        raise ValueError(f"H3a for {key} under fixes {fixes}: no validation rows of {', '.join(missing)}")
-    worst, max_rate = None, 0.0
-    for r in rows:
-        rate = int((r.get("flags") or {}).get("any_defect", 0)) / max(int(r["n_intervals"]), 1)
-        if rate > max_rate:
-            max_rate = rate
-            worst = {"arm": r["arm"], "set": r["set"], "seed": int(r["seed"]), "trajectory": int(r["trajectory"]),
-                     "rate": rate}
-    evidence = {"defect_bound": float(defect_bound), "max_rate": float(max_rate), "worst": worst, "n_rows": len(rows)}
-    if max_rate <= defect_bound:
+        raise ValueError(f"H3a for {key} under fixes {fixes}: no full-data rows of {', '.join(missing)}")
+    limits = {"defect": float(defect_bound), "entropy": H3A_VIOLATION_SHARE, "balance": H3A_VIOLATION_SHARE}
+    rates = {c: {} for c in H3A_CRITERIA}
+    max_rate = {c: 0.0 for c in H3A_CRITERIA}
+    worst = {c: None for c in H3A_CRITERIA}
+    for c in H3A_CRITERIA:
+        for (arm, set_name), (k, n) in sorted(pooled[c].items()):
+            rate = k / n if n else 0.0
+            rates[c][f"{arm} {set_name}"] = rate
+            if rate > max_rate[c]:
+                max_rate[c] = rate
+                worst[c] = {"arm": arm, "set": set_name, "rate": rate, "intervals": int(n)}
+    failed = [c for c in H3A_CRITERIA if max_rate[c] > limits[c]]
+    evidence = {"defect_bound": float(defect_bound), "limits": limits, "rates": rates, "max_rate": max_rate,
+                "worst": worst, "failed": failed, "n_rows": n_rows,
+                "cells": {a: list(s) for a, s in want.items()}, "reductions": list(reductions)}
+    if not failed:
         return {"record": "pass", "fixes": fixes, "evidence": evidence}
     if len(fixes) == len(H3A_LADDER):
         return {"record": "defect", "fixes": fixes, "evidence": evidence}
-    if not ceiling_ok:
-        return {"record": "defect", "fixes": fixes, "stopped": "ceiling", "evidence": evidence}
     return {"record": "pending", "fixes": fixes + [H3A_LADDER[len(fixes)]], "evidence": evidence}
 
 
 def write_derived_h3a(path, key: str, derived: dict) -> dict:
-    """Merge one key's derived record (derive_h3a; "pending" allowed: its fixes are those to train under next) into
-    h3a_gate.json, the other keys kept."""
+    """Merge one key's derived record (derive_h3a; "pending" allowed: its fixes are those to re-evaluate under next)
+    into h3a_gate.json, the other keys kept."""
     from p3b.ladder import check
     if derived.get("record") not in ("pass", "defect", "pending"):
         raise ValueError(f"not a derived H3a record: {derived!r}")

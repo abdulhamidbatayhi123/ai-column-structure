@@ -3,7 +3,10 @@
 Per trajectory (and the seed it was trained with): e_k per cycle (physical-field nRMSE), epsilon_k
 on W_k (A) or Q_k (B) with the same quadrature for model and reference, the failure cycle with
 capping at 0.5, the violation counts (water, energy: normalised residual above 10 x the reference
-floor; entropy: production per second below -tau_S), the projected arms' defect flags, and CPU
+floor; entropy: production per second below -tau_S) and the intervals with either balance violated, each counted
+once (balance_violation_intervals, H3a's balance limit; R7), the tau_S sensitivity (R4: entropy_rate_min, the
+smallest production per second, and violations_S_alt, the count at the "negative part" reading tau_S_alt when
+given), the projected arms' defect flags, and CPU
 time; RH_ads and RH_step (A's design point and its isotherm's step RH at T_ads; R6 item 13) and the balance drift of H3b (balance_drift_50, the sum of absolute
 per-step residuals, its signed sum balance_drift_50_signed, and the cycle used, balance_drift_cycle; R6 items 7 and 21,
 row_drift). The floors and tau_S are pilot values (PREREG 10), passed in.
@@ -19,7 +22,8 @@ from p3b._paper1 import PAPER1_SHA256
 from p3b.latent.data import layout  # noqa: E402
 from p3b.eval.metrics import apply_failure, cycle_errors, relative_error, release
 from p3b.eval import rollout as ro
-from p3b.eval.violations import FACTOR, cycle_drift, drift_cycle, normalisers, trapezoid_residuals, violation_counts
+from p3b.eval.violations import (FACTOR, balance_violation_intervals, cycle_drift, drift_cycle, normalisers,
+                                  trapezoid_residuals, violation_counts)
 from p3b.latent.metrics import field_nrmse
 from p3b.provenance import git_commit
 
@@ -52,8 +56,20 @@ def _rh(ds, j) -> dict:
     return {"RH_ads": float(pt["RH_ads"]), "RH_step": step_rh(ds.meta[j]["material"], float(pt["T_ads"]))}
 
 
+def entropy_sensitivity(res_S, dt, tau_S_alt) -> tuple:
+    """(entropy_rate_min, violations_S_alt) of one trajectory (PREREG 6, the tau_S sensitivity, R4): the smallest
+    entropy residual rate (production per second, r_S / dt) over its intervals, and the intervals below -tau_S_alt
+    (the "negative part" reading of tau_S); None where there are no residuals, the count None without tau_S_alt."""
+    if res_S is None or len(res_S) == 0:
+        return None, None
+    rate = res_S / dt
+    fin = rate[torch.isfinite(rate)]
+    m = float(fin.min()) if len(fin) else None
+    return m, (None if tau_S_alt is None else int((rate < -float(tau_S_alt)).sum()))
+
+
 def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: float, seed: int,
-             results: list | None = None) -> list:
+             results: list | None = None, tau_S_alt: float | None = None) -> list:
     """One row per test trajectory. Violations: latent arms by their own RK4 stages (they need
     LatentFunctionals, else ValueError); the FNO by the trapezoid on its own snapshots
     (violations_method says which); None where not computed, never a silent 0. `results`: precomputed
@@ -84,7 +100,8 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
         W_r = release(ref[..., -n_out:], raw, t, ds.system, rhoc)
         eps_raw = relative_error(W_p, W_r)
         e_c, eps_c, failed = apply_failure(e, eps_raw, r.finite)
-        viol, method = {"N": None, "E": None, "S": None}, None
+        viol, method, n_balance, s_min, s_alt = {"N": None, "E": None, "S": None}, None, None, None, None
+        n_scored = 0                                   # intervals with residuals (a failed rollout: those before it)
         res = r.residuals
         t_flat = t.reshape(-1)
         if arm.kind == "FNO" and r.failed_cycle is None:
@@ -94,20 +111,25 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
         elif res:
             method = "RK4 stages"
         if res:
-            n_int = len(res["E"])
+            n_int = n_scored = len(res["E"])
             cyc = torch.arange(n_int) // ns
             dt = torch.cat([t_flat[1:] - t_flat[:-1], (t_flat[-1:] - t_flat[-2:-1])])[:n_int]
-            viol = violation_counts({k: v for k, v in res.items() if A or k != "N"},
-                                    {"feed_water": norm["feed_water"][j, cyc] if A else None,
-                                     "energy_scale": norm["energy_scale"][j, cyc]},
-                                    floors if A else {**floors, "N": None}, tau_S, dt)
+            res_j = {k: v for k, v in res.items() if A or k != "N"}
+            norm_j = {"feed_water": norm["feed_water"][j, cyc] if A else None,
+                      "energy_scale": norm["energy_scale"][j, cyc]}
+            floors_j = floors if A else {**floors, "N": None}
+            viol = violation_counts(res_j, norm_j, floors_j, tau_S, dt)
+            n_balance = balance_violation_intervals(res_j, norm_j, floors_j)       # H3a's balance limit (R7)
+            s_min, s_alt = entropy_sensitivity(res["S"], dt, tau_S_alt)            # the tau_S sensitivity (R4)
         drift, drift_s, drift_c = row_drift(res or {}, norm, j, ns, ds, ds.X.shape[1])
         rows.append({"trajectory": j, "seed": int(seed), **_rh(ds, j), "balance_drift_50": drift, "balance_drift_50_signed": drift_s,
                      "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                      "eps": [float(x) for x in eps_c], "failed_cycle": failed, "violations": viol,
-                     "violations_method": method, "flags": {k: int(v) for k, v in r.flags.items()},
+                     "violations_method": method, "balance_violation_intervals": n_balance,
+                     "entropy_rate_min": s_min, "violations_S_alt": s_alt,
+                     "flags": {k: int(v) for k, v in r.flags.items()},
                      "cpu_s": float(r.cpu_s), "e_fields": e_fields, "failure_reason": r.error,
-                     "n_intervals": int(n_cycles * ns),
+                     "n_intervals": int(n_cycles * ns), "scored_intervals": int(n_scored),
                      "e_uncapped": [float(x) for x in e], "eps_uncapped": [float(x) for x in eps_raw],
                      "W_pred": [float(x) for x in W_p], "W_ref": [float(x) for x in W_r],
                      "W_ref_exact": [float(x) for x in ds.W_ref[j, :n_cycles]]})
@@ -126,7 +148,7 @@ def write_results(path, rows: list, meta: dict) -> None:
 
 
 def evaluate_files(files_by_arm: dict, ds, phys, n_cycles: int, seed: int, floors: dict | None = None,
-                   tau_S: float | None = None) -> list:
+                   tau_S: float | None = None, tau_S_alt: float | None = None) -> list:
     """Score stored solver-arm files (C, MUSCL-C, C+L; one file per test trajectory, in the order of
     ds; None for a run that failed in cycle 1, and a file holding only cycles 1..k-1 for one that
     failed in cycle k, capped from cycle k on as PREREG 5 says) against the reference with the same
@@ -168,6 +190,7 @@ def evaluate_files(files_by_arm: dict, ds, phys, n_cycles: int, seed: int, floor
             cyc = torch.arange(n_int) // ns
             dt = (t_flat[1:] - t_flat[:-1])[:n_int]
             viol = {"N": None, "E": None, "S": None}
+            s_min, s_alt = entropy_sensitivity(res["S"], dt, tau_S_alt)            # the tau_S sensitivity (R4)
             if floors is not None and n_int > 0:
                 viol = violation_counts(res, {"feed_water": norm["feed_water"][j, cyc] if A else None,
                                               "energy_scale": norm["energy_scale"][j, cyc]},
@@ -177,7 +200,7 @@ def evaluate_files(files_by_arm: dict, ds, phys, n_cycles: int, seed: int, floor
                          "balance_drift_50": drift, "balance_drift_50_signed": drift_s, "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                          "eps": [float(x) for x in eps_c], "failed_cycle": failed,
                          "violations": viol, "violations_method": "trapezoid on own snapshots",
-                         "violations_intervals": n_int,
+                         "violations_intervals": n_int, "entropy_rate_min": s_min, "violations_S_alt": s_alt,
                          "residuals_normalised": {
                              "E": [float(x) for x in (res["E"] / norm["energy_scale"][j, cyc])],
                              **({"N": [float(x) for x in (res["N"] / norm["feed_water"][j, cyc])]} if A else {}),

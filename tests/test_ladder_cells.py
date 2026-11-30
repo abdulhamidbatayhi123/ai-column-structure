@@ -1,10 +1,8 @@
-"""The ladder in the cells (review M1 (a), (b)): a retrained arm trains and evaluates under its cell's fixes (h_steps
-doubled, the discrete-gradient integrator, kappa x 10), U+proj and U+F+proj are evaluated under the H3a record's
-fixes with U's weights; every row and every meta (evaluate, floor, cost) carries the applied ladder config, and a test
-set is refused when the H3a record's fixes differ from those the cell was trained with."""
+"""The ladder in the cells (R7, author's decision 4: rollout-only): a projected arm trains at the base h with RK4 and
+its trained weights are evaluated under the key's fixes (pilot["ladder"]: the pending fixes on the validation sets,
+the final record's on the test sets); every row and every meta (evaluate, floor, cost) carries the applied ladder
+config; a validation re-evaluation under fixes writes its own file (<cell>_<set>_x<n>.json)."""
 import json
-
-import pytest
 
 from test_review_fixes_plan4 import QUICK, _cp, study  # noqa: F401  (fixture)
 
@@ -16,32 +14,33 @@ KEY = "A_MOF-303"
 ONE = ("halve h",)
 
 
-def _pilot():
-    return dict(_cp(), lr={"U": 1e-3, "S": 1e-3})
+def _pilot(**kw):
+    return dict(_cp(), lr={"U": 1e-3, "S": 1e-3}, **kw)
 
 
-def test_a_retrained_arm_trains_and_evaluates_under_its_ladder(study, tmp_path):  # noqa: F811
+def test_a_projected_arm_trains_at_the_base_and_is_evaluated_under_the_fixes(study, tmp_path):  # noqa: F811
     from p3b.train.cells import evaluate_cell, job_name, train_cell
-    c = Cell("S", "A", "MOF-303", "full", 0, ladder=ONE)
+    c = Cell("S", "A", "MOF-303", "full", 0)
     out = train_cell(c, str(study), str(tmp_path), _pilot(), quick=QUICK)
     doc = json.loads(out.read_text())
+    base = ladder.config("S", [], _pilot()["h_steps"], _pilot()["kappa"])
+    assert out.name == job_name(c) + ".json" and doc["meta"]["ladder"] == base
     want = ladder.config("S", list(ONE), _pilot()["h_steps"], _pilot()["kappa"])
-    assert out.name == job_name(c) + ".json" and job_name(c).endswith("-x1")
-    assert doc["meta"]["ladder"] == want and want["h_steps"] == 2 * _pilot()["h_steps"]
-    assert all(r["ladder"] == want and r["n_intervals"] > 0 for r in doc["rows"])
-    with pytest.raises(PermissionError, match="ladder"):                 # the record lists other fixes
-        evaluate_cell(c, "test", str(study), str(tmp_path), _pilot(), gate={KEY: "pass"}, quick=QUICK)
+    assert want["h_steps"] == 2 * _pilot()["h_steps"]
+    rv = evaluate_cell(c, "validation", str(study), str(tmp_path), _pilot(ladder=list(ONE)), gate={}, quick=QUICK)
+    assert rv.name == f"{job_name(c)}_validation_x1.json"                 # the same weights, rolled out with the fix
+    assert all(r["ladder"] == want for r in json.loads(rv.read_text())["rows"])
     ev = evaluate_cell(c, "test", str(study), str(tmp_path), _pilot(),
                        gate={KEY: {"record": "pass", "fixes": list(ONE)}}, quick=QUICK)
     e = json.loads(ev.read_text())
-    assert e["meta"]["ladder"] == want and all(r["ladder"] == want for r in e["rows"])
+    assert e["meta"]["ladder"] == base and all(r["ladder"] == want for r in e["rows"])
 
 
 def test_u_proj_is_evaluated_under_the_records_fixes_with_us_weights(study, tmp_path):  # noqa: F811
     from p3b.train.cells import evaluate_cell, train_cell
     c = Cell("U", "A", "MOF-303", "full", 0, ("U+proj",))
     train_cell(c, str(study), str(tmp_path), _pilot(), quick=QUICK)
-    fixes = list(H3A_LADDER[:2])
+    fixes = list(H3A_LADDER)
     ev = evaluate_cell(c, "test", str(study), str(tmp_path), _pilot(), gate={KEY: {"record": "pass", "fixes": fixes}},
                        quick=QUICK)
     rows = json.loads(ev.read_text())["rows"]

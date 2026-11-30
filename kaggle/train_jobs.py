@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from p3b import envcheck  # noqa: E402
 from p3b.train.cells import (GATED_SETS, LEARNED_WITH_AE, SOLVER_ARMS, VALIDATION_SETS, ae_job_name, cells,  # noqa: E402
-                             gate_specs, job_name)
+                             gate_specs, job_name, learned_with_ae, sensitivity_cells)
 
 KIT = "abdulhamidbatayhi/p3b-reference-kit"
 # four one-thread jobs per Kaggle session (PREREG 11; freeze decision 2 (i)): 1.99 x the throughput of one job,
@@ -24,44 +24,52 @@ PACK = 4
 ENV = envcheck.env_spec(os.path.join(ROOT, "requirements.txt"))
 
 
+def study_cells(choice: dict | None = None) -> list:
+    """The study's cells and the registered descriptive sensitivities' (PREREG 6; p3b.train.cells.sensitivity_cells),
+    which train and are evaluated like them, each kind and seed on its own autoencoder job."""
+    return cells() + sensitivity_cells(choice)
+
+
 def build_jobs(cs, kit_slug: str = KIT) -> dict:
+    from p3b.train.cells import _ae_file
     ae_jobs, jobs = {}, []
     for c in cs:
-        if c.arm not in LEARNED_WITH_AE:
+        if not learned_with_ae(c):
             continue
         n = ae_job_name(c)
         if n not in ae_jobs:
             ae_jobs[n] = {"name": n, "system": "train", "set": n,
                           "commands": [["kaggle/train_chunk.py", "--ae", n, "--out", "OUT"]], "threads": 1,
-                          "expect": [f"ae_{c.system}_{c.material}_{c.size}_s{c.seed}.pt"]}
+                          "expect": [_ae_file(c)]}
     for c in cs:
         n = job_name(c)
         job = {"name": n, "system": "train", "set": n,
                "commands": [["kaggle/train_chunk.py", "--cell", n, "--out", "OUT"]], "expect": [f"{n}.json"],
                "threads": 1, "resumable": True}           # past --hours: RESUME.json, run_queue continues it
-        if c.arm in LEARNED_WITH_AE:
+        if learned_with_ae(c):
             job["depends_on"] = [ae_job_name(c)]
         jobs.append(job)
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": list(ae_jobs.values()) + jobs}
 
 
 def ladder_jobs(cs, ladder: dict) -> list:
-    """Under the H3a ladder (p3b.ladder; review M1): the retrained arms' jobs come from build_jobs(cells(ladder))
-    under their -x<n> names; the projected twins U+proj and U+F+proj are re-evaluated on the validation sets with U's
-    and U+F's weights (no retraining), one job per cell with a twin and set, for H3a's derivation. Their files keep the
-    evaluate_cell names (<cell>_<set>.json); each row carries its ladder config."""
+    """Under the H3a ladder (p3b.ladder; R7, rollout-only): the projected arms keep their trained weights and are
+    re-evaluated under the key's fixes on the validation sets, for H3a's derivation (judged on full-data cells): one
+    job per full-data cell of a projected arm (S, S-M, S-Pi, S-L) or with a projected twin (U: U+proj, U+F: U+F+proj)
+    and validation set. Their files are <cell>_<set>_x<n>.json (cells.evaluate_cell); each row carries its ladder."""
+    from p3b.ladder import PROJECTED_ARMS
     from p3b.pilot.rules import pilot_key
     jobs = []
     for c in cs:
         fixes = ladder.get(pilot_key(c.system, c.material)) or []
-        if not c.evaluate_also or not fixes:
+        if not fixes or c.size != "full" or not (c.arm in PROJECTED_ARMS or c.evaluate_also):
             continue
         for set_name in VALIDATION_SETS:
             n = f"{job_name(c)}-v{len(fixes)}{'l' if set_name.startswith('long') else ''}"
-            deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
+            deps = [job_name(c)] + ([ae_job_name(c)] if learned_with_ae(c) else [])
             jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 1, "depends_on": deps,
                          "commands": [["kaggle/train_chunk.py", "--evaluate", job_name(c), set_name, "--out", "OUT"]],
-                         "expect": [f"{job_name(c)}_{set_name}.json"]})
+                         "expect": [f"{job_name(c)}_{set_name}_x{len(fixes)}.json"]})
     return jobs
 
 
@@ -95,7 +103,7 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
             if (DESIGN_NAME[(c.system, c.material)], set_name) not in SET_SIZES:
                 continue                                  # no such set for this system: no empty kernel
             n = f"{job_name(c)}-{set_name.replace('_', '')}"
-            deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
+            deps = [job_name(c)] + ([ae_job_name(c)] if learned_with_ae(c) else [])
             jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 1, "depends_on": deps,
                          "commands": [["kaggle/train_chunk.py", "--evaluate", job_name(c), set_name, "--out", "OUT"]],
                          "expect": [f"{job_name(c)}_{set_name}.json"]})
@@ -123,7 +131,8 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
     # the cost of every arm (PREREG 5, Cost; R6 item 11): once per system, material and arm, on the full-data seed-0
     # cell's final weights, alone in an idle session on 4 threads (never packed); p3b.records merges cost.json
     for c in cs:
-        if "|" in c.arm or c.size != "full" or c.seed != 0                 or (DESIGN_NAME[(c.system, c.material)], "long_test") not in SET_SIZES:
+        if "|" in c.arm or c.size != "full" or c.seed != 0 \
+                or (DESIGN_NAME[(c.system, c.material)], "long_test") not in SET_SIZES:
             continue
         n = f"{job_name(c)}-cost"
         deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
@@ -140,11 +149,18 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
 
 
 if __name__ == "__main__":
-    # python kaggle/train_jobs.py OUT.json [h3a_gate.json]: under the gate's fixes the retrained arms get their -x<n>
-    # jobs and the projected twins their validation re-evaluations (p3b.ladder; review M1)
+    # python kaggle/train_jobs.py OUT.json [h3a_gate.json] [--evaluation]: under the gate's fixes the full-data
+    # projected cells get their validation re-evaluations with their trained weights (p3b.ladder, rollout-only);
+    # --evaluation writes the second phase (evaluation_jobs, after H3a's final record) instead
     from p3b.ladder import from_gate
-    lad = from_gate(sys.argv[2]) if len(sys.argv) > 2 else {}
-    spec = build_jobs(cells(lad))
-    spec["jobs"] += ladder_jobs(cells(lad), lad)
-    with open(sys.argv[1], "w") as f:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    lad = from_gate(args[1]) if len(args) > 1 else {}
+    choice_path = os.path.join(ROOT, "results", "decoder_choice.json")
+    choice = json.load(open(choice_path)) if os.path.exists(choice_path) else None
+    if "--evaluation" in sys.argv:
+        spec = evaluation_jobs(study_cells(choice))        # the sensitivities' test sets beside the design's
+    else:
+        spec = build_jobs(study_cells(choice))             # the sensitivities train like the design's cells
+        spec["jobs"] += ladder_jobs(cells(), lad)
+    with open(args[0], "w") as f:
         json.dump(spec, f, indent=1)

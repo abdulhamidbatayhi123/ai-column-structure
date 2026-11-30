@@ -357,7 +357,7 @@ def test_reads_only_the_results_dir(tmp_path):
 
 
 # ---- R6 (PREREG 6, Analysis specification, items 1-18) ------------------------------------------------------
-DEFECT = {"record": "defect", "fixes": ["halve h", "discrete-gradient integrator", "kappa x 10"]}
+DEFECT = {"record": "defect", "fixes": ["halve h", "discrete-gradient integrator"]}   # R7: two-step ladder
 OOD_FAIL = {"A_MOF-303": [{"field_nrmse": 0.031, "field_nrmse_per_field": [0.031, 0.01, 0.01], "outlet_c": 0.01,
                            "outlet_T": 0.01, "balance_N": 0.004, "balance_E": 0.003, "passed": False}]}
 
@@ -428,6 +428,16 @@ def test_r6_missing_optional_inputs(null_precise):
     assert {"file": "h6_regret.json"} in null_precise["missing"]
     assert {"file": "contingency.json"} in null_precise["missing"]
     assert {"file": "cost.json"} in null_precise["missing"]          # review minor 1
+
+
+def test_r7_descriptive_reports_are_in_every_result(null_precise):
+    """Author's decisions 2026-11-30 (A, D): the sensitivities, the decoder-only floor beside H1 and H5, the tau_S
+    sensitivity on every key and the pilot outcomes are printed; their missing inputs are listed."""
+    p = null_precise["systems"]["A_MOF-303"]
+    assert set(p["sensitivities"]) == {"degraded data", "next latent dimension", "plain-MSE autoencoder"}
+    assert p["decoder_only_floor"]["H5"]["floor"]["U"]["mean"] == pytest.approx(0.01)
+    assert all("tau_S_sensitivity" in null_precise["systems"][k] for k in KEYS)
+    assert "not available" in null_precise["pilot"] and {"file": "pilot_values.json"} in null_precise["missing"]
 
 
 def test_r6_items_and_open_list(null_precise):

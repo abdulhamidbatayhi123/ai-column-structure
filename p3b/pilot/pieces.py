@@ -32,16 +32,32 @@ CURVE_MAX, CURVE_EVERY = 16_000, 1_000          # PREREG Section 10: every 1,000
 LR_ITERATIONS = 2_000
 TWO_SEEDS = (0, 1)
 STRUCTURED = ("S", "S-L", "S-M", "S-Pi")
-# the stage keys each phase adds (p3b.pilot.collect.stage); a phase-p piece runs under the keys of phases < p
-PHASE_KEYS = (("d", "decoder", "K", "tau_S"), ("lr",), ("iterations",), ("h_steps",))
+# the stage keys each phase adds (p3b.pilot.collect.stage); a phase-p piece runs under the keys of phases < p.
+# K_failed and h_failed (R7: no K passed, K = 8; no h passed for these keys, h = 4) are written only when a rule
+# failed, so a stage where every rule passed hashes as before R7 (stage_sha takes only the keys present)
+PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr",), ("iterations",), ("h_steps", "h_failed"))
 # The revision of what the pieces compute (T8 RS-4, R1-4): it enters every stage hash, so every pilot kernel
 # name and every piece's recorded stage change with it, and outputs of an earlier revision are never
 # reused or collected. "r5": after R4 (B's two-end outlet, the tau_S floor) and R5 (the pilot trains at a
 # provisional h before h is chosen). Bump it whenever a revision changes what a piece computes.
 PILOT_REVISION = "r5"
 # every pilot training run before h is chosen (phases 1 to 3): at 1 RK4 step per snapshot interval S's training
-# skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5)
-PILOT_H_STEPS = 2
+# skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5).
+# The provisional h is a function of the revision (author's decision C): the redo at h = 4 (PREREG 10, T12) is the
+# revision "r5-h4", which changes every stage hash, so its phases 1 to 3 never mix with r5's.
+PILOT_H_BY_REVISION = {"r5": 2, "r5-h4": 4}
+REDO_REVISION = "r5-h4"
+# the revision entering phase 0's stage hash (author's decision 7): the redo does not redo phase 0, whose pieces do
+# not depend on h; phases 1 to 4 run under the full revision
+BASE_REVISION = {"r5": "r5", "r5-h4": "r5"}
+
+
+def pilot_h_steps(revision: str | None = None) -> int:
+    """The provisional RK4 steps per snapshot interval of phases 1 to 3 under `revision` (default PILOT_REVISION)."""
+    return PILOT_H_BY_REVISION[revision or PILOT_REVISION]
+
+
+PILOT_H_STEPS = pilot_h_steps()
 # the h check's grid (RK4 steps per snapshot interval): h = 1 is not in it, since S cannot be trained there (R2, R5)
 # and S is trained only at PILOT_H_STEPS; if the check chooses another value, phases 1 to 3 are redone at it (T12)
 H_STEPS_GRID = (2, 4)
@@ -55,11 +71,18 @@ def restrict(stage: dict, phase: int) -> dict:
     return {k: v for k, v in (stage or {}).items() if k in keep}
 
 
+def revision_of(stage: dict) -> str:
+    """The revision a piece run under `stage` belongs to: a phase-0 piece (no chosen values) the base revision
+    (BASE_REVISION; the h redo keeps phase 0), every later piece PILOT_REVISION."""
+    chosen = any(k in p for k in (stage or {}) for p in PHASE_KEYS)
+    return PILOT_REVISION if chosen else BASE_REVISION.get(PILOT_REVISION, PILOT_REVISION)
+
+
 def stage_sha(stage: dict) -> str:
     """SHA-256 of the stage's chosen values (the phase keys only; runtime settings such as
-    ae_input_root do not change what a piece computes) and of PILOT_REVISION."""
+    ae_input_root do not change what a piece computes) and of the piece's revision (revision_of)."""
     chosen = {k: v for k, v in (stage or {}).items() if any(k in p for p in PHASE_KEYS)}
-    chosen["_revision"] = PILOT_REVISION
+    chosen["_revision"] = revision_of(stage)
     return hashlib.sha256(json.dumps(chosen, sort_keys=True).encode()).hexdigest()
 
 
@@ -461,10 +484,19 @@ def piece_s(key: str, data_root, stage: dict, out, q: dict | None = None, deadli
         raise RuntimeError(f"S on {key}: more than 5 % of its training iterations were skipped; no h check")
     hc = runs.h_check(arm, val, float(stage["tau_S"][key]), steps=tuple(q.get("h_steps_grid", H_STEPS_GRID)))
     g2 = _kappa(key, 0, stage, ds, out, q, used)[1]
-    value = {"h_check": {str(k): v for k, v in hc["h"].items()}, "g2": g2,
-             "defects_per_step": {str(k): v for k, v in hc["defects_per_step"].items()},
-             "train": {"iterations": its, "skipped": hist.get("skipped", 0), "skipped_grad": hist.get("skipped_grad", 0)}}
-    return _write(out, f"s_{key}.json", value, stage, q, used, seeds=[0])
+    return _write(out, f"s_{key}.json", s_value(hc, g2, its, hist), stage, q, used, seeds=[0])
+
+
+def s_value(hc: dict, g2, iterations: int, hist: dict) -> dict:
+    """The s_ piece's value: the h check per h, |P grad S|^2, the defect shares per h, the training counts, and the
+    DEFECT_FLAGS tuple the defect shares were counted with (author's decision 8: p3b.pilot.collect refuses a piece
+    counted with other flags)."""
+    from p3b.eval.rollout import DEFECT_FLAGS
+    return {"h_check": {str(k): v for k, v in hc["h"].items()}, "g2": g2,
+            "defects_per_step": {str(k): v for k, v in hc["defects_per_step"].items()},
+            "train": {"iterations": iterations, "skipped": hist.get("skipped", 0),
+                      "skipped_grad": hist.get("skipped_grad", 0)},
+            "defect_flags": list(DEFECT_FLAGS)}
 
 
 def piece_wall(data_root, stage: dict, out, q: dict | None = None) -> str:

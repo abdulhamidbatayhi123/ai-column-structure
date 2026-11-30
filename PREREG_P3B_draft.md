@@ -433,12 +433,16 @@ that, H4 is demoted to secondary.
 
 S WORSE and S BETTER are directional descriptions outside the Holm family, at α = 0.05.
 
-**H3a** is checked on validation and long validation before any test set is opened. A
-defect allows only these fixes, in order, each applied to every projected arm (S, S−M, S−Π,
-S-L, U+proj, U+F+proj):
+**H3a** is checked on validation and long validation before any test set is opened. It passes for a
+key when, on the full-data cells and pooled per arm and set over all trajectories and seeds, every projected arm
+stays within the projection-defect bound of the pilot and within 10⁻⁴ of its snapshot intervals for balance
+violations, and the arms that carry the entropy correction (S, S−M, S-L) also within 10⁻⁴ for entropy violations
+(R7). A defect allows only these fixes, in order, each applied at rollout, without retraining, to every projected
+arm (S, S−M, S−Π, S-L, U+proj, U+F+proj):
 1. halve h;
-2. the discrete-gradient integrator;
-3. κ × 10.
+2. the discrete-gradient integrator.
+(The Stage-1 ladder had κ × 10 as a third fix; R7 removed it because it raises the κ-binding flag rate and the
+residual deficit by construction.)
 
 Defects that first appear on a test set are reported as deviations and never fixed.
 
@@ -493,6 +497,7 @@ proof lies on the claim that is printed, never on its competitor (cs-org1 review
 - P against U and S;
 - S−M and S−Π against S;
 - U-long against U;
+- U+proj against U (projection at rollout without training; R7);
 - FNO against S and U;
 - MUSCL-C against C;
 - every arm on the accuracy-cost plane.
@@ -508,8 +513,8 @@ proof lies on the claim that is printed, never on its competitor (cs-org1 review
     (enc(x_{i+1}) − enc(x_i))/Δt_i and the projection of the projected arms, decoded and scored at
     snapshot i+1. Only the intervals between stored snapshots are stepped.
 - the autoencoder-loss sensitivity (R1): U and S (3 seeds; H1 and H5 statistics) with a plain-MSE
-  autoencoder of the same d, wherever that autoencoder passes the gate of 5.1. Where it does not, this is
-  reported as not computable;
+  autoencoder of the same d, always run (R7); where that autoencoder fails the gate of 5.1, its results are
+  printed with the failure beside them;
 - the sensitivity of the entropy-violation counts to τ_S (R4; T10 review M3), on every key: per arm and test
   trajectory, the minimum entropy residual rate (production per second); the violation counts at τ_S as
   registered and at the alternative "negative part" reading (10 × the 99.9th percentile of max(0, −x) over all
@@ -582,17 +587,17 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
     run, being deterministic) and C+L by its own implicit integrator at the pilot's K. The benchmark simulates
     identical designs once; a failed reference run has no productivity.
 20. **Records written by the pipeline** (`p3b/records.py`): the H3a record is "pass", or "defect" with the fixes
-    applied in ladder order (all three for a final defect); the reference gate record lists every failed
+    applied in ladder order (both for a final defect, since R7); the reference gate record lists every failed
     criterion of 5.3, including the Paper 1 limit and grid convergence; the batched throughput is measured by a
     job of its own, alone on an idle 4-thread session (Section 5), never packed with others.
 21. **H3b's balance drift** is the sum over the steps of cycle 50 of the absolute per-step residual of Section 5
     (the signed sum, in which errors of opposite sign cancel, is stored beside it and not used); RH_step, which bounds the RH_ads strata of item 13, is the
     step position of the material's fitted isotherm at the trajectory's T_ads (`p3b.materials.step_rh`).
 22. **After the independent read of R6 (2026-11-29).** The H3a ladder is code, not a label: halving h doubles the
-    RK4 steps per snapshot interval, the discrete-gradient integrator replaces RK4 for the projected arms, κ × 10
-    multiplies the projection's κ; the fixes apply cumulatively in ladder order to every projected arm, every result
-    row records the ladder applied, and a cell refuses a test set whose H3a record names other fixes than the ones
-    it was trained and evaluated with. The H3a record is derived by code from the projected arms' validation and
+    RK4 steps per snapshot interval and the discrete-gradient integrator replaces RK4 for the projected arms (κ × 10
+    was removed by R7); the fixes apply cumulatively in ladder order, at rollout, to every projected arm's trained
+    weights, every result row records the ladder applied, and a cell refuses a test set whose H3a record names other
+    fixes than the ones it is evaluated with. The H3a record is derived by code from the projected arms' validation and
     long-validation defect flags; a record contradicting them is refused. Only "pass" stands alone; a final
     "defect" lists the whole ladder.
 23. **H3b** counts a U trajectory whose rollout failed before or in cycle 50 with drift +∞ (the largest rank),
@@ -614,12 +619,13 @@ prints every word below. Where Sections 5 to 8 left a choice open, it is fixed h
     contingency step 4 is recorded; a missing cost record is listed as missing; TOST with zero spread decides by
     the sign of the mean against the margin and with fewer than 2 trajectories is NOT TESTABLE; the H6 reference
     and grid convergence use the N_z of contingency.json.
-29. **The H3a ladder's cost.** The fixes change the dynamics S, S−M, S−Π and S-L are trained through, so each fix
-    retrains them (U+proj and U+F+proj, which own no parameters, are re-evaluated). The retraining is paid from the
-    ceiling through the reduction order (Section 11); if the next fix's retraining does not fit with every reduction
-    applied, the ladder stops there and H3a is the final record "defect" with the fixes applied so far and the reason
-    "ceiling" (rows 8b and 10b). A pass reached after fixes is final and lists them. Under any fixes, H6's S search
-    uses the cell trained under them.
+29. **The H3a ladder's cost.** Since R7 the fixes act at rollout on the trained weights, so the ladder re-evaluates
+    and never retrains. Its re-evaluation (validation and long validation at each fix, then the test sets under the
+    fixes) is a contingency of about 716 packed session hours at h = 2 if every key needs both fixes
+    (`scripts/budget.py`), not in the projected need; when triggered it is paid through the reduction order, and any
+    excess is completed and reported under Section 11. A pass reached after fixes is final and lists them; a final
+    defect lists both fixes. Under any fixes, H6's S search uses the trained cell with the ladder's step and
+    integrator.
 
 ## 7. Replication and generality words
 
@@ -929,6 +935,58 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   whenever U failed, H3b's words missing condition (b), the coarse-solver superiority test without its registered
   margin, H6 untestable when an arm failed everywhere, an unregistered reference-gate criterion, and demotion
   applied to the whole headline; items 22 to 28 fix them.
+
+- **R7 (2026-11-30), design completions before the freeze.** An independent read of the Methods draft against this
+  document found four places where the design was incomplete. (1) H3a had no stated pass rule beyond the
+  projection-defect bound, and violations did not enter it although "admissibility" is printed on rows 8a and 10a.
+  H3a now passes for a key only if, on validation and long validation, every projected arm stays within three
+  limits: its share of snapshot intervals with a projection defect is at most the pilot's defect bound (Section
+  10); its share of snapshot intervals with an entropy violation (production below −τ_S) is at most 10⁻⁴, the rate
+  the h rule uses; and its share of snapshot intervals with a water or energy balance violation (above 10 × the
+  reference floor) is at most 10⁻⁴. A Gauss-Newton projection that does not converge counts as a projection
+  defect, as does an unconverged discrete-gradient solve. (2) The autoencoder-loss sensitivity of R1 ran only
+  where the plain-MSE autoencoder passes the decoder gate, which R1's diagnostics show it misses by 5 to 20 times,
+  so the check of the balance-loss confound would almost surely not be computed. It now always runs, as a
+  descriptive sensitivity; where the plain-MSE autoencoder fails the gate its results are printed with that
+  failure beside them. (3) Three pilot outcomes had no consequence. If no h of {2, 4} passes the h rule for a key,
+  that key runs at 4 steps per interval (phases 1 to 3 redone there, R5), the failure is reported, and H3a on the
+  study's validation sets decides admissibility as registered. If no K passes, K = 8 is used and C+L is reported
+  as not reproducing C within 1 %. The positive control must give SUPPORTED (U at full iterations against U at a
+  quarter of them, through the full rule); otherwise the pilot stops, the cause is diagnosed from failure counts and
+  the rule's code without any study arm's error, and the fix is logged as a revision before the freeze. (4) U+proj
+  against U, which isolates projection at rollout without training, is a registered secondary contrast (interval,
+  no words). Decided before any arm's error was seen; the pilot is unaffected except for the positive control's
+  consequence.
+  Building R7 found that the three descriptive sensitivities, the decoder-only floor report and the τ_S
+  sensitivity existed only in the cell list and the budget; they are now produced and reported (exp(HL) with its
+  90 % pigeonhole interval beside the primary value of the same contrast, no words). Their open choices: degraded
+  data puts 1 % multiplicative noise on every stored state channel of the training set only, one draw per seed,
+  and is scored on H1's and H2's statistics at size 32; the next passing d is the smallest passing d above the
+  chosen one with the same decoder kind, its autoencoder trained anew, and the sensitivity is "not produced" if
+  none passes; the τ_S bootstrap interval is 90 %. A pilot rollout that fails at the chosen h counts with defect
+  share 1 when the defect bound is computed, so failures raise the bound to its cap and never stop the pilot. The
+  redo of phases 1 to 3 at 4 steps is the pilot revision "r5-h4", for every key alike. The analysis prints the
+  pilot's failed h and K outcomes. The budget prices the H3a ladder's retraining at about 14,700 one-run CPU hours
+  at h = 2, far above the ceiling (superseded below: the ladder no longer retrains).
+  An independent adversarial read of R7 (2026-11-30) found that the rule as first written would make H3a fail by
+  construction, and that the ladder could neither repair nor afford it. Amended: (a) the entropy limit applies only
+  to the arms that carry the entropy correction (S, S−M, S-L); U+proj, U+F+proj and S−Π project the balances only,
+  so their entropy residual is the unconstrained model's and is reported, not judged. (b) Every rate is pooled per
+  arm and set over all its trajectories and seeds (intervals with the event over all intervals), on the full-data
+  cells as run after any reduction; per-row maxima would have meant zero violations among about 2,100 rows. (c) A
+  failed rollout counts all its intervals as defect intervals, and a projection that raises a linear-algebra error
+  is a defect, so a diverging arm cannot pass vacuously. (d) The defect bound is floored at 10⁻⁴ (10 × the pilot's
+  99.9th percentile, within [10⁻⁴, 10⁻³]). (e) κ × 10 is removed from the ladder, since it raises the κ-binding flag
+  rate and the residual deficit by construction; the ladder is "halve h", then the discrete-gradient integrator,
+  and both are applied at rollout to the trained weights, without retraining (validation and long validation are
+  re-evaluated with the fix, then the test sets), so the ladder is affordable and item 29's ceiling stop no longer
+  arises. (f) The Gauss-Newton projection's convergence test has an absolute floor at the physical normaliser
+  (10⁻¹² of the energy scale or feed water), so a balance target near zero (system B near T0) is not flagged by
+  rounding. (g) The positive control passes on SUPPORTED or SMALL: it checks that the rule detects a known effect,
+  not that the effect exceeds the declared minimum. (h) The redo at 4 steps does not redo phase 0, which does not
+  depend on h; under it a key may still choose 2, with the other values tuned at 4, and this is reported. (i) The
+  collector refuses an h-check piece whose recorded defect flags differ from the current ones, so the bound and H3a
+  count the same events.
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language

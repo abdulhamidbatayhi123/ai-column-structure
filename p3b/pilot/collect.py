@@ -8,7 +8,8 @@
   are never used (review I6, I7). Given the data root, a piece whose recorded data files differ from
   the current ones (or are gone) is refused too (T8 RS-4: regenerated pilot data);
 - stage: after phase n, the chosen values the next phase needs (d, K, tau_S; lr; iterations;
-  h_steps), by the rule functions of p3b.pilot.rules; chosen values only, and the values of later
+  h_steps; and K_failed or h_failed when no K or h passed, R7), by the rule functions of p3b.pilot.rules;
+  chosen values only, and the values of later
   phases are dropped (review M2); tagged with PILOT_REVISION, without which kaggle/pilot_jobs.py and
   kaggle/pilot_chunk.py refuse the file (T8 fix review, R1-4);
 - final: the ten input files of scripts/pilot_rules.py from the pieces.
@@ -155,6 +156,17 @@ def _load(pieces_dir, name, stage, data_root=None, env_pins=None, ae_hashes=None
     return load_piece(pieces_dir, name, restrict(stage, _phase(name)), data_root, env_pins, ae_hashes)
 
 
+def _s_piece(pieces_dir, key, stage, data_root=None, env_pins=None, ae_hashes=None) -> dict:
+    """The s_ piece of `key`, refused unless it records the current DEFECT_FLAGS (author's decision 8): its defect
+    shares set the defect bound, which must count the flags H3a counts."""
+    from p3b.eval.rollout import DEFECT_FLAGS
+    v = _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins, ae_hashes)
+    if v.get("defect_flags") != list(DEFECT_FLAGS):
+        raise RuntimeError(f"s_{key}.json counted its defect shares with defect flags {v.get('defect_flags')}, not "
+                           f"the current {list(DEFECT_FLAGS)}: rerun phase 3 under the current code")
+    return v
+
+
 def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), data_root=None,
           env_pins=None, ae_hashes=None) -> dict:
     """The stage after phase n (0 to 3): the previous stage's values of phases before n, plus phase n's.
@@ -172,8 +184,9 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
                                                  data["reference_noise"]["tau_floor"])
         k = _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", s, data_root, env_pins, ae_hashes)
         s["K"] = {PRIMARY_KEY: rules.choose_K({int(a): v for a, v in k.items()})}
-        if s["K"][PRIMARY_KEY] is None:
-            raise RuntimeError("no admissible K: the pilot stops here (PREREG 10)")
+        if s["K"][PRIMARY_KEY] is None:                 # R7: no K reproduces C within 1 %: K = 8, reported
+            s["K"][PRIMARY_KEY] = rules.K_FALLBACK
+            s["K_failed"] = True
     elif n == 1:
         s["lr"] = rules.choose_lr({arm: {float(k): v for k, v in
                                          _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes).items()}
@@ -188,17 +201,27 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
     elif n == 3:
         s["h_steps"] = {}
         for key in keys:
-            hc = _load(pieces_dir, f"s_{key}.json", s, data_root, env_pins, ae_hashes)["h_check"]
+            hc = _s_piece(pieces_dir, key, s, data_root, env_pins, ae_hashes)["h_check"]
             s["h_steps"][key] = rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hc.items()},
                                                      {int(k): v["stiff_ok"] for k, v in hc.items()})
-        missing = [key for key in keys if s["h_steps"][key] is None]
-        if missing:                                     # review M3: every system and material needs its h
-            raise RuntimeError(f"no admissible h for {missing}: the pilot stops here")
-        from p3b.pilot.pieces import PILOT_H_STEPS
-        redo = rules.redo_needed(s["h_steps"], PILOT_H_STEPS)
-        if redo:                                        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS
+        failed = [key for key in keys if s["h_steps"][key] is None]
+        if failed:                                      # R7 (replacing review M3's stop): such a key runs at 4
+            for key in failed:                          # steps per interval, the failure reported; H3a on the
+                s["h_steps"][key] = rules.H_FALLBACK    # study's validation sets decides admissibility
+            s["h_failed"] = failed
+        from p3b.pilot import pieces as _pieces
+        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS; under the redo revision (phases 1 to 3 already
+        # redone at 4) no further redo is asked and the chosen values stand (author's decision C)
+        redo = ([] if _pieces.PILOT_REVISION == _pieces.REDO_REVISION
+                else rules.redo_needed(s["h_steps"], _pieces.PILOT_H_STEPS))
+        if redo:
             raise RuntimeError(f"the chosen h of {redo} ({[s['h_steps'][k] for k in redo]}) differs from the "
-                               f"provisional {PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10)")
+                               f"provisional {_pieces.PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10): set "
+                               f"PILOT_REVISION = \"{_pieces.REDO_REVISION}\" in p3b/pilot/pieces.py (provisional h "
+                               f"{_pieces.PILOT_H_BY_REVISION[_pieces.REDO_REVISION]}; every stage hash of phases 1 to 4 "
+                               f"changes, phase 0's does not), recollect stage 0 from its existing pieces and rerun "
+                               f"phases 1 to 3"
+                               + (f"; h_failed {failed}: no h of the grid passed for them (R7)" if failed else ""))
     else:
         raise ValueError(f"stage {n}")
     s["_revision"] = PILOT_REVISION     # pilot_jobs.py and pilot_chunk.py refuse a stage file of another revision
@@ -211,7 +234,7 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
     The defects are those of the chosen h of each key (review I4); a two-seed run with more than 5 %
     of its iterations skipped stops the pilot here (review I5). `data_root` as for stage."""
     data = {key: _load(pieces_dir, f"data_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
-    s_ = {key: _load(pieces_dir, f"s_{key}.json", stage, data_root, env_pins, ae_hashes) for key in keys}
+    s_ = {key: _s_piece(pieces_dir, key, stage, data_root, env_pins, ae_hashes) for key in keys}
     two = {(a, sd): _load(pieces_dir, f"rows_{a}_s{sd}.json", stage, data_root, env_pins, ae_hashes)
            for a in ("U", "S", "Uq") for sd in TWO_SEEDS}
     for (a, sd), piece in two.items():
@@ -226,9 +249,9 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
     for key in keys:
         h = stage["h_steps"].get(key)
         d = s_[key]["defects_per_step"].get(str(h)) if h is not None else None
-        if d is None or any(x != x for x in d):
+        if d is None:
             raise RuntimeError(f"{key}: no defect counts at the chosen h ({h}); the pilot stops here")
-        defects[key] = d
+        defects[key] = [1.0 if x != x else x for x in d]    # a failed rollout (NaN in older pieces): share 1 (B)
     out = {
         "lr_runs.json": {arm: _load(pieces_dir, f"lr_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},
         "curves.json": {arm: _load(pieces_dir, f"curve_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},

@@ -14,7 +14,7 @@ DEFECT = {"record": "defect", "fixes": list(H3A_LADDER)}
 
 
 def test_the_ladder_is_the_registered_one_in_order():
-    assert H3A_LADDER == ("halve h", "discrete-gradient integrator", "kappa x 10")
+    assert H3A_LADDER == ("halve h", "discrete-gradient integrator")       # R7: kappa x 10 dropped
 
 
 @pytest.mark.parametrize("value", ["pass", {"record": "pass", "fixes": []},
@@ -31,8 +31,9 @@ def test_final_records_open_the_test_sets(value):
     ("pending", "not final"),
     ("defect", "whole ladder"),                               # review M2: a bare defect lists no fixes
     ({"record": "pending", "fixes": ["halve h"]}, "not final"),
-    ({"record": "defect", "fixes": ["halve h"]}, "pending"),  # fixes 2 and 3 still to apply
-    ({"record": "defect", "fixes": ["kappa x 10", "halve h", "discrete-gradient integrator"]}, "order"),
+    ({"record": "defect", "fixes": ["halve h"]}, "pending"),  # fix 2 still to apply
+    ({"record": "defect", "fixes": ["halve h"], "stopped": "ceiling"}, "pending"),   # no ceiling stop (R7)
+    ({"record": "defect", "fixes": ["discrete-gradient integrator", "halve h"]}, "order"),
     ({"record": "pass", "fixes": ["kappa x 10"]}, "order"),
     ({"record": "pass", "fixes": ["lr / 2"]}, "order"),
 ])

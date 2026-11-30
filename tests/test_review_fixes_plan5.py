@@ -95,7 +95,7 @@ def test_I4_defects_are_recorded_per_k_once_per_interval(monkeypatch):
     out = runs.h_check(_arm(), _val(), tau_S=1.0, steps=(1, 2), n_states=2)
     d = out["defects_per_step"]
     assert set(d) == {1, 2}
-    assert all(math.isnan(x) for x in d[1])                          # failed rollouts: not a low count
+    assert d[1] == [1.0, 1.0]            # failed rollouts: share 1, not a low count (author's decision B, R7)
     assert d[2] == [pytest.approx(0.5), pytest.approx(0.5)]          # 3 defect intervals of 6, counted once
 
 
@@ -252,8 +252,10 @@ def _write_all(d, stage, rows_skipped=0):
     for a in LR_ARMS:
         w(d, f"lr_{_tag(a)}.json", {"0.001": 1.0}, stage=collect.restrict(stage, 1))
         w(d, f"curve_{_tag(a)}.json", [[1000, 1.0], [2000, 0.999]], stage=collect.restrict(stage, 2))
+    from p3b.eval.rollout import DEFECT_FLAGS
     w(d, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0, "failed": 0}},
-                           "g2": [1.0], "defects_per_step": {"1": [float("nan")], "2": [0.0, 1e-5]}},
+                           "g2": [1.0], "defects_per_step": {"1": [float("nan")], "2": [0.0, 1e-5]},
+                           "defect_flags": list(DEFECT_FLAGS)},
       stage=collect.restrict(stage, 3))
     w(d, "wall_per_iter.json", {h: {"U": 1.0, "S": 2.0} for h in ("1", "2", "4")}, stage=collect.restrict(stage, 3))
     rng = np.random.default_rng(0)
@@ -287,13 +289,18 @@ def test_M8_M9_notes_count_capped_pairs_and_state_the_caveats(tmp_path):
     assert "H5" in notes["caveats"] and "H1" in notes["caveats"]
 
 
-def test_M3_stage3_stops_when_any_key_has_no_admissible_h(tmp_path):
+def test_M3_a_key_with_no_admissible_h_runs_at_4_and_is_recorded(tmp_path):
+    """R7 replaces the stop of review M3: such a key runs at 4 steps per interval ("h_failed"), which differs from
+    the provisional 2, so phases 1 to 3 are redone there (R5)."""
     stage = collect.restrict(_full_stage(), 3)
-    ok = {"1": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0, "failed": 0}}
-    bad = {"1": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1}}
+    ok = {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0, "failed": 0}}
+    bad = {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1},
+           "4": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1}}
     for key, hc in ((KEY, ok), ("B", bad)):
-        pieces._write(tmp_path, f"s_{key}.json", {"h_check": hc, "g2": [1.0], "defects_per_step": {}}, stage=stage)
-    with pytest.raises(RuntimeError, match="B"):
+        from p3b.eval.rollout import DEFECT_FLAGS
+        pieces._write(tmp_path, f"s_{key}.json", {"h_check": hc, "g2": [1.0], "defects_per_step": {},
+                                                  "defect_flags": list(DEFECT_FLAGS)}, stage=stage)
+    with pytest.raises(RuntimeError, match=r"h_failed.*B|B.*h_failed"):
         collect.stage(3, tmp_path, stage, keys=(KEY, "B"))
 
 

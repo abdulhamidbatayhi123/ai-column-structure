@@ -8,7 +8,7 @@ import pytest
 from p3b.stats import analysis as A
 
 KEY, REPL = "A_MOF-303", "A_Al-fumarate"
-LADDER = ["halve h", "discrete-gradient integrator", "kappa x 10"]
+LADDER = ["halve h", "discrete-gradient integrator"]                    # rollout-only (R7, decision 4)
 GATES = {"decoder_choice.json": {k: {"decoder": "mlp", "d": 32} for k in A.KEYS},
          "reference_gate.json": {k: "pass" for k in A.KEYS}, "h3a_gate.json": {k: "pass" for k in A.KEYS},
          "contingency.json": {"steps": []}}
@@ -38,7 +38,8 @@ def test_h3a_record_only_bare_pass_or_a_full_defect_ladder():
     assert A._h3a_record({"record": "defect", "fixes": LADDER}, KEY) == ("defect", LADDER)
     # R6 item 29: a pass dict (after fixes, or none) is final, as in p3b.records.h3a_final
     assert A._h3a_record({"record": "pass", "fixes": []}, KEY) == ("pass", [])
-    for bad in ("defect", {"record": "defect", "fixes": LADDER[:2]},
+    for bad in ("defect", {"record": "defect", "fixes": LADDER[:1]},
+                {"record": "defect", "fixes": LADDER[:1], "stopped": "ceiling"},
                 {"record": "defect"}, None, "PASS"):
         with pytest.raises(ValueError):
             A._h3a_record(bad, KEY)
