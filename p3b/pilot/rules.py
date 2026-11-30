@@ -14,6 +14,9 @@ IMPROVEMENT = 0.02            # per 1,000 iterations
 H_RATE = 1e-4                 # S's entropy-violation rate (fraction of snapshot intervals)
 DEFECT_CAP = 1e-3
 K_TOL = 0.01
+H_FALLBACK = 4                # R7: no h of {2, 4} passes for a key -> 4 steps per interval ("h_failed")
+K_FALLBACK = 8                # R7: no K reproduces C within 1 % -> K = 8 ("K_failed")
+POSITIVE_CONTROL_WORD = "SUPPORTED"   # R7: the positive control must give it, or the pilot stops
 POWER = 0.8
 
 
@@ -72,8 +75,8 @@ def iterations_ulong_at(iterations: int, wall_by_h: dict, h_steps: int) -> int:
 
 def redo_needed(h_steps: dict, provisional: int) -> list:
     """The keys whose chosen h differs from the provisional h the pilot trained at before choosing it: for them
-    phases 1 to 3 are redone at the chosen h (PREREG 10; T12 M2). A key with no passing h (None) is not listed
-    here: that outcome is reported by the rule itself."""
+    phases 1 to 3 are redone at the chosen h (PREREG 10; T12 M2). A key with no passing h runs at H_FALLBACK (R7)
+    and is passed here with that value; a None is not listed."""
     return [k for k, h in h_steps.items() if h is not None and int(h) != int(provisional)]
 
 

@@ -107,6 +107,16 @@ def violation_counts(res: dict, norm_j: dict, floors: dict, tau_S: float, dt) ->
     return viol
 
 
+def balance_violation_intervals(res: dict, norm_j: dict, floors: dict) -> int:
+    """The intervals with a water or an energy balance violation, each interval counted once (PREREG 6, H3a; R7):
+    |r_N| / feed water or |r_E| / energy normaliser above FACTOR x its reference floor. Water enters only where it
+    applies (system A, "N" in res and a water floor); system B is judged by energy alone."""
+    hit = ((res["E"] / norm_j["energy_scale"]).abs() > FACTOR * floors["E"])
+    if "N" in res and floors.get("N") is not None:
+        hit = hit | ((res["N"] / norm_j["feed_water"]).abs() > FACTOR * floors["N"])
+    return int(hit.sum())
+
+
 def reference_floor(ds, phys, pct: float = PCT) -> dict:
     """99.9th percentiles of the normalised model-style residuals of the stored data: by the
     trapezoid of model-style ports ("N", "E"), and against the exact cumulative ports stored with

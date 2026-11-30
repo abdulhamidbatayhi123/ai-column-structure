@@ -119,6 +119,8 @@ class Arm:
                     z, fl = dg_structured_step(self.dyn, z, feat, raw, h)
                 else:
                     z, fl = structured_step(self.dyn, z, feat, raw, h)
+                if "projection_converged" in fl:     # R7: an unconverged projection in any step is a defect
+                    fl = {**fl, "projection_unconverged": ~fl["projection_converged"]}
             else:
                 if self.kind.startswith("U+F"):
                     f = lambda x: self.dyn(x, feat, self.terms.transform(self.lf.evaluate(x, raw)))  # noqa: E731
@@ -130,8 +132,10 @@ class Arm:
                         info["dg_unconverged"] = info.get("dg_unconverged", fl["dg_unconverged"]) | fl["dg_unconverged"]
                     else:
                         z, fl = projected_rk4_step(f, z, raw, h, self.lf)
+                    if "converged" in fl:            # R7: an unconverged projection is a defect
+                        fl = {**fl, "unconverged": ~fl["converged"]}
                     fl = {k_: v for k_, v in fl.items()
-                          if k_ in ("Q_E", "Q_N", "Q_S", "rank_deficient")}
+                          if k_ in ("Q_E", "Q_N", "Q_S", "rank_deficient", "unconverged")}
                     for k_, v in fl.items():
                         if k_.startswith("Q_"):
                             info[k_] = info[k_] + v if k_ in info else v

@@ -3,7 +3,8 @@
 Per trajectory (and the seed it was trained with): e_k per cycle (physical-field nRMSE), epsilon_k
 on W_k (A) or Q_k (B) with the same quadrature for model and reference, the failure cycle with
 capping at 0.5, the violation counts (water, energy: normalised residual above 10 x the reference
-floor; entropy: production per second below -tau_S), the projected arms' defect flags, and CPU
+floor; entropy: production per second below -tau_S) and the intervals with either balance violated, each counted
+once (balance_violation_intervals, H3a's balance limit; R7), the projected arms' defect flags, and CPU
 time; RH_ads and RH_step (A's design point and its isotherm's step RH at T_ads; R6 item 13) and the balance drift of H3b (balance_drift_50, the sum of absolute
 per-step residuals, its signed sum balance_drift_50_signed, and the cycle used, balance_drift_cycle; R6 items 7 and 21,
 row_drift). The floors and tau_S are pilot values (PREREG 10), passed in.
@@ -19,7 +20,8 @@ from p3b._paper1 import PAPER1_SHA256
 from p3b.latent.data import layout  # noqa: E402
 from p3b.eval.metrics import apply_failure, cycle_errors, relative_error, release
 from p3b.eval import rollout as ro
-from p3b.eval.violations import FACTOR, cycle_drift, drift_cycle, normalisers, trapezoid_residuals, violation_counts
+from p3b.eval.violations import (FACTOR, balance_violation_intervals, cycle_drift, drift_cycle, normalisers,
+                                  trapezoid_residuals, violation_counts)
 from p3b.latent.metrics import field_nrmse
 from p3b.provenance import git_commit
 
@@ -84,7 +86,7 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
         W_r = release(ref[..., -n_out:], raw, t, ds.system, rhoc)
         eps_raw = relative_error(W_p, W_r)
         e_c, eps_c, failed = apply_failure(e, eps_raw, r.finite)
-        viol, method = {"N": None, "E": None, "S": None}, None
+        viol, method, n_balance = {"N": None, "E": None, "S": None}, None, None
         res = r.residuals
         t_flat = t.reshape(-1)
         if arm.kind == "FNO" and r.failed_cycle is None:
@@ -97,15 +99,18 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
             n_int = len(res["E"])
             cyc = torch.arange(n_int) // ns
             dt = torch.cat([t_flat[1:] - t_flat[:-1], (t_flat[-1:] - t_flat[-2:-1])])[:n_int]
-            viol = violation_counts({k: v for k, v in res.items() if A or k != "N"},
-                                    {"feed_water": norm["feed_water"][j, cyc] if A else None,
-                                     "energy_scale": norm["energy_scale"][j, cyc]},
-                                    floors if A else {**floors, "N": None}, tau_S, dt)
+            res_j = {k: v for k, v in res.items() if A or k != "N"}
+            norm_j = {"feed_water": norm["feed_water"][j, cyc] if A else None,
+                      "energy_scale": norm["energy_scale"][j, cyc]}
+            floors_j = floors if A else {**floors, "N": None}
+            viol = violation_counts(res_j, norm_j, floors_j, tau_S, dt)
+            n_balance = balance_violation_intervals(res_j, norm_j, floors_j)       # H3a's balance limit (R7)
         drift, drift_s, drift_c = row_drift(res or {}, norm, j, ns, ds, ds.X.shape[1])
         rows.append({"trajectory": j, "seed": int(seed), **_rh(ds, j), "balance_drift_50": drift, "balance_drift_50_signed": drift_s,
                      "balance_drift_cycle": drift_c, "e": [float(x) for x in e_c],
                      "eps": [float(x) for x in eps_c], "failed_cycle": failed, "violations": viol,
-                     "violations_method": method, "flags": {k: int(v) for k, v in r.flags.items()},
+                     "violations_method": method, "balance_violation_intervals": n_balance,
+                     "flags": {k: int(v) for k, v in r.flags.items()},
                      "cpu_s": float(r.cpu_s), "e_fields": e_fields, "failure_reason": r.error,
                      "n_intervals": int(n_cycles * ns),
                      "e_uncapped": [float(x) for x in e], "eps_uncapped": [float(x) for x in eps_raw],

@@ -18,6 +18,10 @@ Inputs (JSON, written by the pilot runs):
   decoder_gate_conv.json  optional, the same for the conv decoder (written when no MLP d passes)
   positive_control.json   {"word": the full rule's word for U full against U quarter}
 
+R7: a key with no passing h runs at 4 steps per interval (listed in "h_failed"), a key with no passing K at K = 8
+("K_failed"); unless the positive control's word is SUPPORTED the script stops with a non-zero exit and writes
+nothing.
+
     python scripts/pilot_rules.py <pilot_results_dir> [results/pilot_values.json]
 """
 from __future__ import annotations
@@ -58,15 +62,24 @@ def main(results_dir: str, out_path: str) -> dict:
             hashes[name] = _sha(p)
     lr = rules.choose_lr({arm: {float(k): v for k, v in by.items()} for arm, by in data["lr_runs.json"].items()})
     iters = rules.choose_iterations({arm: [tuple(x) for x in c] for arm, c in data["curves.json"].items()})
+    word = data["positive_control.json"]["word"]
+    if word != rules.POSITIVE_CONTROL_WORD:     # R7: nothing is chosen; the cause is diagnosed from failure counts
+        sys.exit(f"the positive control gave {word!r}, not {rules.POSITIVE_CONTROL_WORD!r} (U at full iterations "
+                 f"against U at a quarter of them, PREREG 10, R7): the pilot stops here; diagnose the cause from "
+                 f"failure counts and the rule's code, without any study arm's error, and log the fix as a revision")
     h_steps = {key: rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hs.items()},
                                          {int(k): v["stiff_ok"] for k, v in hs.items()})
                for key, hs in data["h_check.json"].items()}
+    h_failed = sorted(key for key, h in h_steps.items() if h is None)      # R7: those keys run at 4, reported
+    h_steps = {key: rules.H_FALLBACK if h is None else h for key, h in h_steps.items()}
     th = {key: rules.thresholds(t["floors"], t["ref_production"], t["g2"], t["defects_per_step"], t["tau_ref"], t["tau_floor"])
           for key, t in data["threshold_inputs.json"].items()}
     # U-long on A-primary, at its chosen h (the wall-clock is measured at every h of the grid; R5)
     ulong = (rules.iterations_ulong_at(iters, data["wall_per_iter.json"], h_steps[PRIMARY_KEY])
              if iters is not None and h_steps.get(PRIMARY_KEY) is not None else None)
     K = {key: rules.choose_K({int(k): v for k, v in e.items()}) for key, e in data["cplusl_K.json"].items()}
+    K_failed = sorted(key for key, k in K.items() if k is None)            # R7: K = 8, C+L reported as not
+    K = {key: rules.K_FALLBACK if k is None else k for key, k in K.items()}   # reproducing C within 1 %
     sds = {}
     for hyp, vals in data["sds.json"].items():
         s_t, s_s = rules.upper80_sd(vals)
@@ -85,15 +98,15 @@ def main(results_dir: str, out_path: str) -> dict:
             rep["worst_ratio"] = ratios
         rep["working"] = list(pilot_working_decoder(g, c))
         gate_report[key] = rep
-    out = {"lr": lr, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "thresholds": th,
-           "K": K, "sds": sds, "css": css, "decoder_gate_pilot": gate_report,
-           "positive_control": data["positive_control.json"]["word"],
+    out = {"lr": lr, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
+           "thresholds": th, "K": K, "K_failed": K_failed, "sds": sds, "css": css, "decoder_gate_pilot": gate_report,
+           "positive_control": word,
            "script_sha256": _sha(__file__), "inputs_sha256": hashes}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f, indent=1, sort_keys=True)
-    print(json.dumps({k: out[k] for k in ("lr", "iterations", "iterations_ulong", "h_steps", "K", "css",
-                                          "positive_control")},
+    print(json.dumps({k: out[k] for k in ("lr", "iterations", "iterations_ulong", "h_steps", "h_failed", "K",
+                                          "K_failed", "css", "positive_control")},
                      sort_keys=True))
     return out
 

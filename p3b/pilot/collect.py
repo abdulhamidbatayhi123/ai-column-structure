@@ -8,7 +8,8 @@
   are never used (review I6, I7). Given the data root, a piece whose recorded data files differ from
   the current ones (or are gone) is refused too (T8 RS-4: regenerated pilot data);
 - stage: after phase n, the chosen values the next phase needs (d, K, tau_S; lr; iterations;
-  h_steps), by the rule functions of p3b.pilot.rules; chosen values only, and the values of later
+  h_steps; and K_failed or h_failed when no K or h passed, R7), by the rule functions of p3b.pilot.rules;
+  chosen values only, and the values of later
   phases are dropped (review M2); tagged with PILOT_REVISION, without which kaggle/pilot_jobs.py and
   kaggle/pilot_chunk.py refuse the file (T8 fix review, R1-4);
 - final: the ten input files of scripts/pilot_rules.py from the pieces.
@@ -172,8 +173,9 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
                                                  data["reference_noise"]["tau_floor"])
         k = _load(pieces_dir, f"cplusl_K_{PRIMARY_KEY}.json", s, data_root, env_pins, ae_hashes)
         s["K"] = {PRIMARY_KEY: rules.choose_K({int(a): v for a, v in k.items()})}
-        if s["K"][PRIMARY_KEY] is None:
-            raise RuntimeError("no admissible K: the pilot stops here (PREREG 10)")
+        if s["K"][PRIMARY_KEY] is None:                 # R7: no K reproduces C within 1 %: K = 8, reported
+            s["K"][PRIMARY_KEY] = rules.K_FALLBACK
+            s["K_failed"] = True
     elif n == 1:
         s["lr"] = rules.choose_lr({arm: {float(k): v for k, v in
                                          _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes).items()}
@@ -191,14 +193,17 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
             hc = _load(pieces_dir, f"s_{key}.json", s, data_root, env_pins, ae_hashes)["h_check"]
             s["h_steps"][key] = rules.choose_h_steps({int(k): v["viol_rate"] for k, v in hc.items()},
                                                      {int(k): v["stiff_ok"] for k, v in hc.items()})
-        missing = [key for key in keys if s["h_steps"][key] is None]
-        if missing:                                     # review M3: every system and material needs its h
-            raise RuntimeError(f"no admissible h for {missing}: the pilot stops here")
-        from p3b.pilot.pieces import PILOT_H_STEPS
-        redo = rules.redo_needed(s["h_steps"], PILOT_H_STEPS)
+        failed = [key for key in keys if s["h_steps"][key] is None]
+        if failed:                                      # R7 (replacing review M3's stop): such a key runs at 4
+            for key in failed:                          # steps per interval, the failure reported; H3a on the
+                s["h_steps"][key] = rules.H_FALLBACK    # study's validation sets decides admissibility
+            s["h_failed"] = failed
+        from p3b.pilot import pieces as _pieces
+        redo = rules.redo_needed(s["h_steps"], _pieces.PILOT_H_STEPS)
         if redo:                                        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS
             raise RuntimeError(f"the chosen h of {redo} ({[s['h_steps'][k] for k in redo]}) differs from the "
-                               f"provisional {PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10)")
+                               f"provisional {_pieces.PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10)"
+                               + (f"; h_failed {failed}: no h of the grid passed for them (R7)" if failed else ""))
     else:
         raise ValueError(f"stage {n}")
     s["_revision"] = PILOT_REVISION     # pilot_jobs.py and pilot_chunk.py refuse a stage file of another revision

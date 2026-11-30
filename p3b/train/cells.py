@@ -150,7 +150,7 @@ CEILING_H = 1300.0     # Kaggle session hours (PREREG Section 11, revision R2, 2
 def plan_reductions(spent_h: float, remaining: list, cost_h: dict, ceiling_h: float = CEILING_H,
                     fixed_h: float = 0.0) -> list:
     """The reduction steps, in order, needed so that spent + fixed costs (autoencoder and H6 jobs)
-    + the projected cost of the remaining cells fits under the ceiling; all seven if even that does
+    + the projected cost of the remaining cells fits under the ceiling; all eight (REDUCTION_ORDER) if even that does
     not fit (the never-reduced core then runs and the excess is reported)."""
     steps = []
     for step in [None] + REDUCTION_ORDER:

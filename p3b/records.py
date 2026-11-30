@@ -191,16 +191,42 @@ def expected_projected_arms(key: str) -> tuple:
     return tuple(a for a in PROJECTED_ARMS if a in have)
 
 
+H3A_VIOLATION_SHARE = 1e-4      # PREREG 6, H3a (R7): entropy and balance violations, per snapshot interval (the h rule's)
+H3A_CRITERIA = ("defect", "entropy", "balance")
+
+
+def _row_counts(p, r) -> dict:
+    """{criterion: intervals} of one projected row (R7): defect intervals (flags.any_defect, an interval counted
+    once if any defect flag of p3b.eval.rollout.DEFECT_FLAGS is set in it), entropy-violation intervals
+    (violations.S) and balance-violation intervals (balance_violation_intervals). A rollout that failed before
+    any interval was scored has no counts and contributes 0 (its failure is capped and reported elsewhere);
+    any other row without counts cannot decide H3a (ValueError)."""
+    viol = r.get("violations") or {}
+    s, b = viol.get("S"), r.get("balance_violation_intervals")
+    if s is None or b is None:
+        if r.get("failed_cycle") is None:
+            raise ValueError(f"{p}: a {r['arm']} {r['set']} row (trajectory {r.get('trajectory')}) without its "
+                             f"entropy or balance violation counts: H3a cannot be derived (R7)")
+        s, b = s or 0, b or 0
+    return {"defect": int((r.get("flags") or {}).get("any_defect", 0)), "entropy": int(s), "balance": int(b)}
+
+
 def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, ceiling_ok: bool = True) -> dict:
     """H3a for `key` from every per-cell results file under results_dir (any depth; decoder floors excluded): the
-    validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]); a row
-    is a defect when flags.any_defect / n_intervals (defect intervals per snapshot interval; PREREG 10, an interval
-    counts once if any defect flag is set) exceeds `defect_bound` (the key's pilot threshold). Returns
-    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "max_rate", "worst", "n_rows"}}:
-    "pending" lists `fixes` plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder.
-    With ceiling_ok False (the next fix's retraining does not fit under the ceiling with every reduction applied;
-    PREREG 11, R6 item 29), a would-be "pending" is the final {"record": "defect", "fixes", "stopped": "ceiling"}.
-    ValueError when a projected arm has no row under these fixes (H3a cannot be derived without it)."""
+    validation and long-validation rows of each projected arm evaluated under `fixes` (row["ladder"]["fixes"]).
+    PREREG 6, H3a (R7): the key passes when every such row stays within three limits, each a share of the row's
+    snapshot intervals (n_intervals): projection-defect intervals (flags.any_defect; PREREG 10, an interval counts
+    once if any defect flag is set, an unconverged projection or discrete-gradient solve included) at most
+    `defect_bound` (the key's pilot threshold); entropy-violation intervals (production below -tau_S,
+    violations.S) at most 1e-4; water or energy balance-violation intervals (above 10 x the reference floor,
+    balance_violation_intervals; system B by energy alone) at most 1e-4. Returns
+    {"record": "pass" | "pending" | "defect", "fixes", "evidence": {"defect_bound", "limits", "max_share", "worst",
+    "failed", "n_rows"}}: per criterion its limit, the largest share and the row holding it ({"arm", "set", "seed",
+    "trajectory", "share"}, None when no interval is counted), and the criteria failed. "pending" lists `fixes`
+    plus the next fix of the ladder (to retrain under), "defect" only after the whole ladder. With ceiling_ok False
+    (the next fix's retraining does not fit under the ceiling with every reduction applied; PREREG 11, R6 item
+    29), a would-be "pending" is the final {"record": "defect", "fixes", "stopped": "ceiling"}.
+    ValueError when a projected arm has no row under these fixes, or a row lacks its counts (_row_counts)."""
     import glob
     from p3b.ladder import check
     from p3b.pilot.rules import pilot_key
@@ -218,24 +244,29 @@ def derive_h3a(results_dir: str, key: str, defect_bound: float, fixes, ceiling_o
         if meta.get("system") is None or pilot_key(meta["system"], meta.get("material")) != key:
             continue
         for r in doc["rows"]:
-            if r.get("arm") in want and r.get("set") in H3A_SETS \
-                    and list((r.get("ladder") or {}).get("fixes", [])) == fixes:
+            if r.get("arm") in want and r.get("set") in H3A_SETS                     and list((r.get("ladder") or {}).get("fixes", [])) == fixes:
                 if r.get("n_intervals") is None:
                     raise ValueError(f"{p}: a {r['arm']} row without n_intervals")
-                rows.append(r)
+                rows.append((r, _row_counts(p, r)))
                 seen.add(r["arm"])
     missing = [a for a in want if a not in seen]
     if missing:
         raise ValueError(f"H3a for {key} under fixes {fixes}: no validation rows of {', '.join(missing)}")
-    worst, max_rate = None, 0.0
-    for r in rows:
-        rate = int((r.get("flags") or {}).get("any_defect", 0)) / max(int(r["n_intervals"]), 1)
-        if rate > max_rate:
-            max_rate = rate
-            worst = {"arm": r["arm"], "set": r["set"], "seed": int(r["seed"]), "trajectory": int(r["trajectory"]),
-                     "rate": rate}
-    evidence = {"defect_bound": float(defect_bound), "max_rate": float(max_rate), "worst": worst, "n_rows": len(rows)}
-    if max_rate <= defect_bound:
+    limits = {"defect": float(defect_bound), "entropy": H3A_VIOLATION_SHARE, "balance": H3A_VIOLATION_SHARE}
+    max_share = {c: 0.0 for c in H3A_CRITERIA}
+    worst = {c: None for c in H3A_CRITERIA}
+    for r, counts in rows:
+        n = max(int(r["n_intervals"]), 1)
+        for c in H3A_CRITERIA:
+            share = counts[c] / n
+            if share > max_share[c]:
+                max_share[c] = share
+                worst[c] = {"arm": r["arm"], "set": r["set"], "seed": int(r["seed"]),
+                            "trajectory": int(r["trajectory"]), "share": share}
+    failed = [c for c in H3A_CRITERIA if max_share[c] > limits[c]]
+    evidence = {"defect_bound": float(defect_bound), "limits": limits, "max_share": max_share, "worst": worst,
+                "failed": failed, "n_rows": len(rows)}
+    if not failed:
         return {"record": "pass", "fixes": fixes, "evidence": evidence}
     if len(fixes) == len(H3A_LADDER):
         return {"record": "defect", "fixes": fixes, "evidence": evidence}

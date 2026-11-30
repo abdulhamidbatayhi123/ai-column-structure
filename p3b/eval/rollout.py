@@ -16,7 +16,11 @@ from dataclasses import dataclass, field
 
 import torch
 
-DEFECT_FLAGS = ("rank_deficient", "kappa_binds", "projection_rank_deficient", "dg_unconverged")
+# a projection defect (PREREG 5, "rank or kappa binding"; R7: a Gauss-Newton projection that does not converge and
+# an unconverged discrete-gradient solve count too). The pilot's defect bound (p3b.pilot.runs.h_check) and H3a
+# (p3b.records.derive_h3a) both count the intervals in which any of these is set, through this rollout.
+DEFECT_FLAGS = ("rank_deficient", "kappa_binds", "projection_rank_deficient", "projection_unconverged",
+                "dg_unconverged")
 
 
 @dataclass

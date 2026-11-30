@@ -552,6 +552,8 @@ def _coarse(data, key, draws):
     return out
 
 
+# PREREG 6, Secondary contrasts (intervals, no words); U+proj against U, projection at rollout without training, is
+# registered by R7
 SECONDARY = [("P", "U"), ("P", "S"), ("S-M", "S"), ("S-Pi", "S"), ("U-long", "U"), ("FNO", "S"), ("FNO", "U"),
              ("MUSCL-C@32", "C@32"), ("MUSCL-C@64", "C@64"), ("U+proj", "U")]
 

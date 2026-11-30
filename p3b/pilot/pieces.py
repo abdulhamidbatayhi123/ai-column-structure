@@ -32,8 +32,10 @@ CURVE_MAX, CURVE_EVERY = 16_000, 1_000          # PREREG Section 10: every 1,000
 LR_ITERATIONS = 2_000
 TWO_SEEDS = (0, 1)
 STRUCTURED = ("S", "S-L", "S-M", "S-Pi")
-# the stage keys each phase adds (p3b.pilot.collect.stage); a phase-p piece runs under the keys of phases < p
-PHASE_KEYS = (("d", "decoder", "K", "tau_S"), ("lr",), ("iterations",), ("h_steps",))
+# the stage keys each phase adds (p3b.pilot.collect.stage); a phase-p piece runs under the keys of phases < p.
+# K_failed and h_failed (R7: no K passed, K = 8; no h passed for these keys, h = 4) are written only when a rule
+# failed, so a stage where every rule passed hashes as before R7 (stage_sha takes only the keys present)
+PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr",), ("iterations",), ("h_steps", "h_failed"))
 # The revision of what the pieces compute (T8 RS-4, R1-4): it enters every stage hash, so every pilot kernel
 # name and every piece's recorded stage change with it, and outputs of an earlier revision are never
 # reused or collected. "r5": after R4 (B's two-end outlet, the tau_S floor) and R5 (the pilot trains at a
