@@ -168,3 +168,20 @@ and pre-registration of surrogate comparisons exists in computational mechanics 
 
 Not covered by T11 (to do right before submission): OpenReview (ICLR 2027 submissions), ChemRxiv/engrXiv, citation graphs
 (OpenAlex/Semantic Scholar), publisher tables of contents.
+
+## Addendum 2026-11-30 (cc, live sweep; full map on branch paper-draft, research/related_work_3B.md, 121 verified entries)
+- No work found runs this study. The claim rests on the combination: a protocol frozen and deposited before any
+  confirmatory run; metriplectic structure in a learned latent model of an OPEN, advection-dominated dissipative
+  system with boundary ports; physically fixed potentials (vs learned, S-L); the information-matched twin (U+F), the
+  projection-at-rollout twins (U+proj, U+F+proj), the one-term ablations and compute/solver-matched baselines in one
+  design.
+- Each control has a close precedent on closed or forced systems: projection switched on/off at inference with frozen
+  weights and a preregistered hypothesis (Zhang, Wang, Tai, arXiv:2610.23561); a corrector hiding a degrading model
+  (Chapman et al., arXiv:2607.18416); input- and capacity-matched controls (Christou et al., arXiv:2611.27149);
+  structure vs projection vs a classical core (Wang, Wei, Ling, arXiv:2606.01366); physics as information vs
+  regularisation under registered hypotheses (Farazpay and Bora, arXiv:2609.34012). Cite them; present U+proj as
+  applying the Zhang/Chapman logic to a thermodynamic projection.
+- Never claim "first pre-registered study": 241 arXiv records (2025-2026) mention pre-registration; arXiv:2611.14574's
+  pre-registration claim is confirmed in its full text (repository commit with hash-refusing code; one gate amended
+  after a first run).
+- Five of the ten closest works appeared after 2026-09-01: re-run the sweep just before submission.
