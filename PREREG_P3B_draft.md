@@ -955,6 +955,17 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   against U, which isolates projection at rollout without training, is a registered secondary contrast (interval,
   no words). Decided before any arm's error was seen; the pilot is unaffected except for the positive control's
   consequence.
+  Building R7 found that the three descriptive sensitivities, the decoder-only floor report and the τ_S
+  sensitivity existed only in the cell list and the budget; they are now produced and reported (exp(HL) with its
+  90 % pigeonhole interval beside the primary value of the same contrast, no words). Their open choices: degraded
+  data puts 1 % multiplicative noise on every stored state channel of the training set only, one draw per seed,
+  and is scored on H1's and H2's statistics at size 32; the next passing d is the smallest passing d above the
+  chosen one with the same decoder kind, its autoencoder trained anew, and the sensitivity is "not produced" if
+  none passes; the τ_S bootstrap interval is 90 %. A pilot rollout that fails at the chosen h counts with defect
+  share 1 when the defect bound is computed, so failures raise the bound to its cap and never stop the pilot. The
+  redo of phases 1 to 3 at 4 steps is the pilot revision "r5-h4", for every key alike. The analysis prints the
+  pilot's failed h and K outcomes. The budget prices the H3a ladder's retraining at about 14,700 one-run CPU hours
+  at h = 2, far above the ceiling: in practice any H3a defect will be final with the fixes that fit (item 29).
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language
