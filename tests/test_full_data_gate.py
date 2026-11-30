@@ -115,7 +115,7 @@ def test_decoder_choice_needs_every_seed_and_records_the_choice(tmp_path):
     for s in specs:
         _gate_file(tmp_path, s, passed=s["d"] >= 32)
     out = dc.main(str(tmp_path), str(tmp_path / "decoder_choice.json"), keys=("A_MOF-303",))
-    assert out["A_MOF-303"] == {"decoder": "mlp", "d": 32}
+    assert out["A_MOF-303"] == {"decoder": "mlp", "d": 32, "d_next": 48}       # the next passing d (R7 sensitivity)
     assert len(out["inputs_sha256"]) == len(specs) and "script_sha256" in out
     (tmp_path / f"gate_{specs[0]['name']}.json").unlink()          # a missing seed: refuse, do not guess
     with pytest.raises(FileNotFoundError):
