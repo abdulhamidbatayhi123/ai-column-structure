@@ -264,6 +264,15 @@ def snapshot_intervals(val) -> torch.Tensor:
     return torch.cat(out)
 
 
+def defect_share(result, n_int: int) -> float:
+    """A pilot rollout's share of snapshot intervals with a projection defect (an interval counted once if any
+    DEFECT_FLAGS flag is set); a rollout that failed counts as share 1, so failures raise the defect bound to its
+    cap once they reach the 99.9th percentile, and never stop the pilot (author's decision B, R7)."""
+    if result.failed_cycle is not None:
+        return 1.0
+    return result.flags.get("any_defect", 0) / n_int
+
+
 def h_check(arm, val, tau_S: float, steps=(1, 2, 4), n_states: int = 8) -> dict:
     """For each h (k RK4 steps per snapshot interval):
     - viol_rate: the share of snapshot intervals in which S's production per second falls below
@@ -273,7 +282,7 @@ def h_check(arm, val, tau_S: float, steps=(1, 2, 4), n_states: int = 8) -> dict:
       (review I3), at the encoded validation states with the smallest concentration, where -mu_v/T,
       and so the metriplectic term, is stiffest (formulation 5.4);
     - defects_per_step[k]: per validation trajectory, the share of intervals with any projection
-      defect flag (counted once per interval), NaN for a failed rollout (review I4)."""
+      defect flag (counted once per interval), 1 for a failed rollout (defect_share; author's decision B, R7)."""
     from p3b.eval import rollout as ro
     std, ae = arm.std, arm.ae
     X = val.X.reshape(-1, val.X.shape[-1])
@@ -303,7 +312,7 @@ def h_check(arm, val, tau_S: float, steps=(1, 2, 4), n_states: int = 8) -> dict:
                 d_t = torch.cat([tt[1:] - tt[:-1], tt[-1:] - tt[-2:-1]])[:n]
                 viol += int(((r.residuals["S"] / d_t) < -tau_S).sum())
                 total += n
-            defects.append(float("nan") if failed else r.flags.get("any_defect", 0) / n_int)
+            defects.append(defect_share(r, n_int))
         h_rho = max(float(dts[pick[i]]) / k * rhos[i] for i in range(len(rhos)))
         out["h"][k] = {"viol_rate": 1.0 if n_failed else viol / max(1, total), "failed": n_failed,
                        "stiff_ok": bool(np.isfinite(h_rho) and h_rho < RK4_STABLE), "h_rho": float(h_rho)}

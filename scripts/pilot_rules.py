@@ -85,6 +85,10 @@ def main(results_dir: str, out_path: str) -> dict:
         s_t, s_s = rules.upper80_sd(vals)
         sds[hyp] = {"sd_traj_upper80": s_t, "sd_seed_upper80": s_s}
     css = {key: int(max(c)) for key, c in data["css.json"].items()}
+    # PREREG 6, the tau_S sensitivity (R4): the negative-part reading and tau_S's bootstrap interval over the pilot
+    # trajectories (the long trajectories the CSS and the reference noise were computed on)
+    tau_sens = {key: rules.tau_S_sensitivity(t["ref_production"], t["tau_floor"], len(data["css.json"].get(key, [])))
+                for key, t in data["threshold_inputs.json"].items()}
     conv = data.get("decoder_gate_conv.json") or {}
     gate_report = {}                  # a risk report: the pilot does not set d (PREREG 10; d at full data, PREREG 4)
     for key, g in data["decoder_gate.json"].items():
@@ -100,7 +104,7 @@ def main(results_dir: str, out_path: str) -> dict:
         gate_report[key] = rep
     out = {"lr": lr, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
            "thresholds": th, "K": K, "K_failed": K_failed, "sds": sds, "css": css, "decoder_gate_pilot": gate_report,
-           "positive_control": word,
+           "positive_control": word, "tau_S_sensitivity": tau_sens,
            "script_sha256": _sha(__file__), "inputs_sha256": hashes}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w") as f:

@@ -42,8 +42,19 @@ PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr",), ("iterations"
 # provisional h before h is chosen). Bump it whenever a revision changes what a piece computes.
 PILOT_REVISION = "r5"
 # every pilot training run before h is chosen (phases 1 to 3): at 1 RK4 step per snapshot interval S's training
-# skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5)
-PILOT_H_STEPS = 2
+# skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5).
+# The provisional h is a function of the revision (author's decision C): the redo at h = 4 (PREREG 10, T12) is the
+# revision "r5-h4", which changes every stage hash, so its phases 1 to 3 never mix with r5's.
+PILOT_H_BY_REVISION = {"r5": 2, "r5-h4": 4}
+REDO_REVISION = "r5-h4"
+
+
+def pilot_h_steps(revision: str | None = None) -> int:
+    """The provisional RK4 steps per snapshot interval of phases 1 to 3 under `revision` (default PILOT_REVISION)."""
+    return PILOT_H_BY_REVISION[revision or PILOT_REVISION]
+
+
+PILOT_H_STEPS = pilot_h_steps()
 # the h check's grid (RK4 steps per snapshot interval): h = 1 is not in it, since S cannot be trained there (R2, R5)
 # and S is trained only at PILOT_H_STEPS; if the check chooses another value, phases 1 to 3 are redone at it (T12)
 H_STEPS_GRID = (2, 4)

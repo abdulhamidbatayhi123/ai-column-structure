@@ -86,7 +86,8 @@ def test_every_autoencoder_is_trained_through_fit_autoencoder():
     for s in srcs:
         text = open(s, encoding="utf-8").read()
         assert "train_autoencoder(" not in text, s
-        assert "fit_autoencoder(" in text, s
+        # the study's AE jobs train through cells.train_cell_ae, which calls fit_autoencoder (R7 sensitivities)
+        assert "fit_autoencoder(" in text or (s.endswith("train_chunk.py") and "train_cell_ae(" in text), s
 
 
 def test_only_the_tiny_data_overrides_can_change_the_pilot_weight():

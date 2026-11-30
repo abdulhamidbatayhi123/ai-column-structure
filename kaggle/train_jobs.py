@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from p3b import envcheck  # noqa: E402
 from p3b.train.cells import (GATED_SETS, LEARNED_WITH_AE, SOLVER_ARMS, VALIDATION_SETS, ae_job_name, cells,  # noqa: E402
-                             gate_specs, job_name)
+                             gate_specs, job_name, learned_with_ae, sensitivity_cells)
 
 KIT = "abdulhamidbatayhi/p3b-reference-kit"
 # four one-thread jobs per Kaggle session (PREREG 11; freeze decision 2 (i)): 1.99 x the throughput of one job,
@@ -24,22 +24,29 @@ PACK = 4
 ENV = envcheck.env_spec(os.path.join(ROOT, "requirements.txt"))
 
 
+def study_cells(ladder: dict | None = None, choice: dict | None = None) -> list:
+    """The study's cells and the registered descriptive sensitivities' (PREREG 6; p3b.train.cells.sensitivity_cells),
+    which train and are evaluated like them, each kind and seed on its own autoencoder job."""
+    return cells(ladder) + sensitivity_cells(ladder, choice)
+
+
 def build_jobs(cs, kit_slug: str = KIT) -> dict:
+    from p3b.train.cells import _ae_file
     ae_jobs, jobs = {}, []
     for c in cs:
-        if c.arm not in LEARNED_WITH_AE:
+        if not learned_with_ae(c):
             continue
         n = ae_job_name(c)
         if n not in ae_jobs:
             ae_jobs[n] = {"name": n, "system": "train", "set": n,
                           "commands": [["kaggle/train_chunk.py", "--ae", n, "--out", "OUT"]], "threads": 1,
-                          "expect": [f"ae_{c.system}_{c.material}_{c.size}_s{c.seed}.pt"]}
+                          "expect": [_ae_file(c)]}
     for c in cs:
         n = job_name(c)
         job = {"name": n, "system": "train", "set": n,
                "commands": [["kaggle/train_chunk.py", "--cell", n, "--out", "OUT"]], "expect": [f"{n}.json"],
                "threads": 1, "resumable": True}           # past --hours: RESUME.json, run_queue continues it
-        if c.arm in LEARNED_WITH_AE:
+        if learned_with_ae(c):
             job["depends_on"] = [ae_job_name(c)]
         jobs.append(job)
     return {"kit_slug": kit_slug, "nz": 0, "pack": PACK, "env": ENV, "jobs": list(ae_jobs.values()) + jobs}
@@ -95,7 +102,7 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
             if (DESIGN_NAME[(c.system, c.material)], set_name) not in SET_SIZES:
                 continue                                  # no such set for this system: no empty kernel
             n = f"{job_name(c)}-{set_name.replace('_', '')}"
-            deps = [job_name(c)] + ([ae_job_name(c)] if c.arm in LEARNED_WITH_AE else [])
+            deps = [job_name(c)] + ([ae_job_name(c)] if learned_with_ae(c) else [])
             jobs.append({"name": n, "system": "evaluate", "set": n, "threads": 1, "depends_on": deps,
                          "commands": [["kaggle/train_chunk.py", "--evaluate", job_name(c), set_name, "--out", "OUT"]],
                          "expect": [f"{job_name(c)}_{set_name}.json"]})
@@ -140,11 +147,18 @@ def evaluation_jobs(cs, sets=GATED_SETS, kit_slug: str = KIT, h6: bool | None = 
 
 
 if __name__ == "__main__":
-    # python kaggle/train_jobs.py OUT.json [h3a_gate.json]: under the gate's fixes the retrained arms get their -x<n>
-    # jobs and the projected twins their validation re-evaluations (p3b.ladder; review M1)
+    # python kaggle/train_jobs.py OUT.json [h3a_gate.json] [--evaluation]: under the gate's fixes the retrained arms
+    # get their -x<n> jobs and the projected twins their validation re-evaluations (p3b.ladder; review M1);
+    # --evaluation writes the second phase (evaluation_jobs, after H3a's final record) instead
     from p3b.ladder import from_gate
-    lad = from_gate(sys.argv[2]) if len(sys.argv) > 2 else {}
-    spec = build_jobs(cells(lad))
-    spec["jobs"] += ladder_jobs(cells(lad), lad)
-    with open(sys.argv[1], "w") as f:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    lad = from_gate(args[1]) if len(args) > 1 else {}
+    choice_path = os.path.join(ROOT, "results", "decoder_choice.json")
+    choice = json.load(open(choice_path)) if os.path.exists(choice_path) else None
+    if "--evaluation" in sys.argv:
+        spec = evaluation_jobs(study_cells(lad, choice))   # the sensitivities' test sets beside the design's
+    else:
+        spec = build_jobs(study_cells(lad, choice))        # the sensitivities train like the design's cells
+        spec["jobs"] += ladder_jobs(cells(lad), lad)
+    with open(args[0], "w") as f:
         json.dump(spec, f, indent=1)

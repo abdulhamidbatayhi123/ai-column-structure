@@ -95,7 +95,7 @@ def test_I4_defects_are_recorded_per_k_once_per_interval(monkeypatch):
     out = runs.h_check(_arm(), _val(), tau_S=1.0, steps=(1, 2), n_states=2)
     d = out["defects_per_step"]
     assert set(d) == {1, 2}
-    assert all(math.isnan(x) for x in d[1])                          # failed rollouts: not a low count
+    assert d[1] == [1.0, 1.0]            # failed rollouts: share 1, not a low count (author's decision B, R7)
     assert d[2] == [pytest.approx(0.5), pytest.approx(0.5)]          # 3 defect intervals of 6, counted once
 
 

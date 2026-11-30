@@ -114,9 +114,40 @@ def thresholds(floors: dict, ref_production, g2, defects_per_step, tau_ref: floa
     out = {f"violation_{k}": 10.0 * v for k, v in floors.items()}
     out["tau_S"] = tau_S_from(ref_production, tau_floor)
     out["kappa"] = 1e-3 * float(np.median(np.asarray(g2, dtype=float)))
-    out["defect_bound"] = min(10.0 * float(np.percentile(np.asarray(defects_per_step, float), 99.9)), DEFECT_CAP)
+    shares = np.asarray(defects_per_step, float)
+    shares = np.where(np.isnan(shares), 1.0, shares)    # a failed pilot rollout: share 1 (author's decision B, R7)
+    out["defect_bound"] = min(10.0 * float(np.percentile(shares, 99.9)), DEFECT_CAP)
     out["tau_ref"] = float(tau_ref)
     return out
+
+
+TAU_BOOT_DRAWS = 2000          # PREREG 6, the tau_S sensitivity (R4): resamples of the pilot trajectories
+TAU_BOOT_LEVEL = 0.90          # the interval's level (not stated in PREREG 6; the study's intervals are 90 %)
+
+
+def tau_S_alt_from(ref_production, floor: float) -> float:
+    """The "negative part" reading of tau_S (PREREG 6, R4): 10 x the 99.9th percentile of max(0, -x) over all
+    intervals of the reference's model-style production rates, floored as tau_S is."""
+    prod = np.asarray(ref_production, dtype=float)
+    return max(10.0 * float(np.percentile(np.maximum(0.0, -prod), 99.9)), float(floor))
+
+
+def tau_S_sensitivity(ref_production, floor: float, n_traj: int, draws: int = TAU_BOOT_DRAWS, seed: int = 0) -> dict:
+    """PREREG 6, the tau_S sensitivity (R4): the alternative reading tau_S_alt and a bootstrap interval of the pilot
+    tau_S over the pilot trajectories (`draws` resamples of trajectories with replacement, numpy default_rng(seed),
+    the TAU_BOOT_LEVEL percentile interval of tau_S_from). The production rates are those of runs.reference_noise:
+    the n_traj long pilot trajectories' intervals in order, equally many per trajectory; otherwise
+    {"not computable": reason}."""
+    prod = np.asarray(ref_production, dtype=float)
+    if n_traj < 1 or prod.size % n_traj:
+        return {"not computable": f"{prod.size} production rates do not split into {n_traj} equal trajectories"}
+    per = prod.reshape(n_traj, -1)
+    rng = np.random.default_rng(seed)
+    boot = [tau_S_from(per[rng.integers(0, n_traj, n_traj)].ravel(), floor) for _ in range(draws)]
+    a = (1.0 - TAU_BOOT_LEVEL) / 2
+    lo, hi = np.percentile(boot, [100 * a, 100 * (1 - a)])
+    return {"tau_S_alt": tau_S_alt_from(prod, floor), "tau_S_boot90": [float(lo), float(hi)], "draws": int(draws),
+            "n_traj": int(n_traj)}
 
 
 def choose_K(eps_by_K: dict):

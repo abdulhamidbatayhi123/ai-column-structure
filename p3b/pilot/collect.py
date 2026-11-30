@@ -199,10 +199,16 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
                 s["h_steps"][key] = rules.H_FALLBACK    # study's validation sets decides admissibility
             s["h_failed"] = failed
         from p3b.pilot import pieces as _pieces
-        redo = rules.redo_needed(s["h_steps"], _pieces.PILOT_H_STEPS)
-        if redo:                                        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS
+        # T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS; under the redo revision (phases 1 to 3 already
+        # redone at 4) no further redo is asked and the chosen values stand (author's decision C)
+        redo = ([] if _pieces.PILOT_REVISION == _pieces.REDO_REVISION
+                else rules.redo_needed(s["h_steps"], _pieces.PILOT_H_STEPS))
+        if redo:
             raise RuntimeError(f"the chosen h of {redo} ({[s['h_steps'][k] for k in redo]}) differs from the "
-                               f"provisional {_pieces.PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10)"
+                               f"provisional {_pieces.PILOT_H_STEPS}: phases 1 to 3 are redone at it (PREREG 10): set "
+                               f"PILOT_REVISION = \"{_pieces.REDO_REVISION}\" in p3b/pilot/pieces.py (provisional h "
+                               f"{_pieces.PILOT_H_BY_REVISION[_pieces.REDO_REVISION]}; every stage hash changes) and rerun "
+                               f"phases 1 to 3"
                                + (f"; h_failed {failed}: no h of the grid passed for them (R7)" if failed else ""))
     else:
         raise ValueError(f"stage {n}")
@@ -231,9 +237,9 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
     for key in keys:
         h = stage["h_steps"].get(key)
         d = s_[key]["defects_per_step"].get(str(h)) if h is not None else None
-        if d is None or any(x != x for x in d):
+        if d is None:
             raise RuntimeError(f"{key}: no defect counts at the chosen h ({h}); the pilot stops here")
-        defects[key] = d
+        defects[key] = [1.0 if x != x else x for x in d]    # a failed rollout (NaN in older pieces): share 1 (B)
     out = {
         "lr_runs.json": {arm: _load(pieces_dir, f"lr_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},
         "curves.json": {arm: _load(pieces_dir, f"curve_{_tag(arm)}.json", stage, data_root, env_pins, ae_hashes) for arm in LR_ARMS},

@@ -25,7 +25,12 @@ Inputs under `results_dir` (any depth for the per-cell files, top level for the 
   p3b.latent.autoencoder.decoder_gate, or a list of them, one per study autoencoder}, item 8);
   h6_regret.json ({"regret": {arm: {seed: [regret per scenario]}}}, item 12); contingency.json
   ({"steps": [the Section 2 contingency steps applied]}, item 14); cost.json ({key: {arm: batched
-  throughput}}, item 11; without it the statement is "unresolved against the coarse solver", and it is listed).
+  throughput}}, item 11; without it the statement is "unresolved against the coarse solver", and it is listed);
+  pilot_values.json (scripts/pilot_rules.py: the R7 outcomes h_failed and K_failed, printed with their registered
+  consequences, and the tau_S sensitivity's pilot values, R4).
+Descriptive, without words (PREREG 6; author's decisions 2026-11-30): the three registered sensitivities (degraded
+data, the next passing latent dimension, the plain-MSE autoencoder with its gate outcome; rows of arms "U|noise",
+"S|d+", "S|aemse", ...), the decoder-only floor beside H1 and H5, and the tau_S sensitivity on every key.
 Writers: h3a_gate.json, contingency.json, decoder_gate_ood.json and cost.json (with cost_latency.json, not read)
 by p3b.records and scripts/records.py; reference_gate.json by scripts/check_reference_gate.py --record (every
 criterion of 5.3, item 20); h6_regret.json by p3b.h6.write_regret (kaggle/h6_chunk.py --collect; null regrets are
@@ -68,9 +73,10 @@ STATS = {"H1": ("long_test", "full", "eps", "H1"),
          "H4": ("long_test", "full", "e", (1, 6)),
          "H5": ("ood", "full", "eps", 20),
          "e_50": ("long_test", "full", "e", "H1"),
-         "competence": ("validation", "full", "e", (1, 6))}
+         "competence": ("validation", "full", "e", (1, 6)),
+         "H1@32": ("long_test", 32, "eps", "H1")}          # H1's metric at size 32 (the degraded-data sensitivity)
 STAT_NAME = {"H1": "eps_50", "H2": "mean e_1..6 (size 32)", "H4": "mean e_1..6", "H5": "eps_20",
-             "e_50": "e_50"}
+             "e_50": "e_50", "H1@32": "eps_50 (size 32)"}
 
 FORMER = [  # (R6 item, the choice the first version made, PREREG line numbers of the draft before R6)
     (1, "(a) at alpha_h = rejection by Holm step-down (L391-392, L400-403)"),
@@ -184,6 +190,16 @@ def expected_cells(cell_list=None) -> dict:
             arms = [c.arm, *c.evaluate_also]
         for a in arms:
             out.setdefault((key, c.size, a), set()).add(c.seed)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def expected_sensitivity_cells() -> dict:
+    """{(key, size, row arm): seeds} of the registered descriptive sensitivities (p3b.train.cells.sensitivity_cells;
+    row arms such as "S|noise")."""
+    from p3b.train.cells import sensitivity_cells
+    out = {}
+    for c in sensitivity_cells():
+        out.setdefault((pilot_key(c.system, c.material), c.size, c.arm), set()).add(c.seed)
     return {k: sorted(v) for k, v in out.items()}
 
 
@@ -577,6 +593,173 @@ def _secondary(data, key, draws):
     return out
 
 
+# ---- the descriptive sensitivities (PREREG 6; R1, R4, R7; author's decisions 2026-11-30, A) -----------------------
+# kind: (name, the sensitivity's arms' suffix, the registered statistics, the contrasts (arm, against) by base arm)
+SENSITIVITIES = [
+    ("degraded data", "noise", ("H1@32", "H2"), (("S", "U"), ("S", "U+F"))),
+    ("next latent dimension", "d+", ("H1", "H4"), (("S", "U"), ("S", "U+F"))),
+    ("plain-MSE autoencoder", "aemse", ("H1", "H5"), (("S", "U"),)),
+]
+
+
+def _ratio(data, key, arm, against, stat, draws):
+    """exp(HL) of the seed-averaged log ratios with its 90 % pigeonhole interval (no words); NotTestable as raised."""
+    seeds, v = data.log_ratio(key, arm, against, stat)
+    st = _dir_stats(v, draws)
+    lo, hi = _interval(st, ALPHA)
+    return {"ratio": math.exp(st["hl"]), "ci90_ratio": [math.exp(lo), math.exp(hi)], "seeds": seeds,
+            "n_traj": int(v.shape[0])}
+
+
+def _sensitivities(data, draws, key=PRIMARY) -> dict:
+    """Each registered descriptive sensitivity of PREREG 6 on A-primary, descriptively: per contrast and registered
+    statistic exp(HL) with its 90 % pigeonhole interval, beside the primary value of the same contrast (the design's
+    arms at the statistic's size); no words. The plain-MSE autoencoder's decoder-gate outcome per seed (its rows'
+    ae_gate_passed) is printed beside its results (R7). A sensitivity whose cells are not in the expected design is
+    "not produced" (the latent-dimension sensitivity when no d above the chosen one passes the gate)."""
+    out = {}
+    for name, kind, stats, contrasts in SENSITIVITIES:
+        arms = sorted({f"{a}|{kind}" for pair in contrasts for a in pair})
+        size_of = {st: STATS[st][1] for st in stats}
+        if not any(data.has(key, size_of[st], a) for st in stats for a in arms):
+            reason = "its cells are not in the expected design"
+            if kind == "d+":
+                ch = (data.files.get("decoder_choice.json") or {}).get(key) or {}
+                if "d" in ch and ch.get("d_next") is None:
+                    reason = f"no latent dimension above d = {ch['d']} passes the full-data decoder gate"
+            out[name] = {"not produced": reason}
+            continue
+        rep = {"statistics": [STAT_NAME[st] for st in stats], "contrasts": {}}
+        for a, b in contrasts:
+            for st in stats:
+                sa, sb = f"{a}|{kind}", f"{b}|{kind}"
+                label = f"{sa} vs {sb} {STAT_NAME[st]}"
+                try:
+                    r = _ratio(data, key, sa, sb, st, draws)
+                except NotTestable as e:
+                    r = {"not testable": str(e)}
+                try:
+                    r["primary"] = {"contrast": f"{a} vs {b}", **_ratio(data, key, a, b, st, draws)}
+                except NotTestable as e:
+                    r["primary"] = {"contrast": f"{a} vs {b}", "not testable": str(e)}
+                rep["contrasts"][label] = r
+        if kind == "aemse":
+            passed = {}
+            for (k, size, arm, set_name), seeds in data.rows.items():
+                if k == key and arm in arms:
+                    for sd, trajs in seeds.items():
+                        vals = {r.get("ae_gate_passed") for r in trajs.values()} - {None}
+                        if vals:
+                            passed[str(sd)] = passed.get(str(sd), True) and all(vals)
+            failed = sorted((sd for sd, ok in passed.items() if not ok), key=int)
+            g = {"passed": dict(sorted(passed.items(), key=lambda x: int(x[0]))),
+                 "all_passed": bool(passed) and not failed}
+            if failed:
+                g["note"] = (f"the plain-MSE autoencoder fails the decoder gate (PREREG 5.1) for seed(s) "
+                             f"{', '.join(failed)}; its results are printed with that failure beside them (R7)")
+            elif not passed:
+                g["note"] = "no gate outcome recorded in the rows (ae_gate_passed)"
+            rep["autoencoder_gate"] = g
+        out[name] = rep
+    return out
+
+
+def _summary(vals) -> dict:
+    v = np.asarray(vals, float)
+    return {"mean": float(v.mean()), "median": float(np.median(v)), "n_traj": int(v.size)}
+
+
+def _stat_values(rows_by_seed, metric, cyc):
+    """Per trajectory, the seed average of one statistic's value (rows {seed: {trajectory: row}})."""
+    per = {}
+    for trajs in rows_by_seed.values():
+        for t, r in trajs.items():
+            x = r[metric]
+            if cyc == "H1":
+                if len(x) not in H1_CYCLE:
+                    continue
+                val = x[H1_CYCLE[len(x)] - 1]
+            elif isinstance(cyc, int):
+                val = x[cyc - 1]
+            else:
+                val = float(np.mean(x[cyc[0] - 1:cyc[1]]))
+            per.setdefault(int(t), []).append(float(val))
+    return [float(np.mean(v)) for _, v in sorted(per.items())]
+
+
+def _floor_report(data, key) -> dict:
+    """The decoder-only floor (PREREG 6, R1) beside H1 and H5: per floor ("U": the round trip; "projected": one
+    projected step per snapshot interval) the mean and median over trajectories of the seed-averaged statistic, beside
+    U's and S's (descriptive; never removed by the reduction order)."""
+    out = {}
+    for h in ("H1", "H5"):
+        set_name, size, metric, cyc = STATS[h]
+        rep = {"statistic": STAT_NAME[h], "set": set_name, "size": size, "floor": {}, "arms": {}}
+        for fl in ("U", "projected"):
+            rows = data.floors.get((key, size, set_name, fl))
+            vals = _stat_values(rows, metric, cyc) if rows else []
+            rep["floor"][fl] = _summary(vals) if vals else {"not produced": f"no {fl} floor rows ({set_name})"}
+        for arm in ("U", "S"):
+            rows = data.rows.get((key, size, arm, set_name))
+            vals = _stat_values(rows, metric, cyc) if rows else []
+            rep["arms"][arm] = _summary(vals) if vals else {"not produced": f"no {arm} rows ({set_name})"}
+        out[h] = rep
+    return out
+
+
+TEST_SETS = ("test", "long_test", "ood")
+
+
+def _tau_report(data, key) -> dict:
+    """The tau_S sensitivity (PREREG 6, R4), on every key: per arm (by size and test set) the minimum entropy
+    residual rate over trajectories (min and median of the per-trajectory minima, production per second) and the
+    violation counts at tau_S as registered and at the "negative part" reading (violations_S_alt), with the intervals
+    counted; and the pilot tau_S with its bootstrap interval over the pilot trajectories (pilot_values.json)."""
+    arms = {}
+    for (k, size, arm, set_name), seeds in sorted(data.rows.items(), key=lambda x: str(x[0])):
+        if k != key or set_name not in TEST_SETS:
+            continue
+        rows = [r for trajs in seeds.values() for r in trajs.values()]
+        mins = [r["entropy_rate_min"] for r in rows if r.get("entropy_rate_min") is not None]
+        v_s = [(r.get("violations") or {}).get("S") for r in rows]
+        v_alt = [r.get("violations_S_alt") for r in rows]
+        n_int = [r.get("violations_intervals", r.get("n_intervals")) for r in rows]
+        rep = {"rows": len(rows)}
+        rep["entropy_rate_min"] = ({"min": float(min(mins)), "median": float(np.median(mins))} if mins
+                                   else "not recorded")
+        rep["violations_tau_S"] = int(sum(v_s)) if v_s and None not in v_s else "not recorded"
+        rep["violations_tau_S_alt"] = int(sum(v_alt)) if v_alt and None not in v_alt else "not recorded"
+        rep["intervals"] = int(sum(n_int)) if n_int and None not in n_int else "not recorded"
+        arms[f"{arm} {size} {set_name}"] = rep
+    out = {"arms": arms}
+    pv = data.files.get("pilot_values.json")
+    if pv is None:
+        data.miss_file("pilot_values.json")
+        out["pilot"] = "not available: no pilot_values.json in the results directory"
+    else:
+        sens = (pv.get("tau_S_sensitivity") or {}).get(key)
+        tau = ((pv.get("thresholds") or {}).get(key) or {}).get("tau_S")
+        out["pilot"] = {"tau_S": tau, **(sens or {"not computable": "no tau_S sensitivity in pilot_values.json"})}
+    return out
+
+
+H_FAILED_WORDS = "ran at 4 RK4 steps per snapshot interval: no h of {2, 4} passed the h rule (PREREG 10, R7)"
+K_FAILED_WORDS = "C+L does not reproduce C within 1 % (no K of {1, 2, 4, 8} passed; K = 8; PREREG 10, R7)"
+
+
+def _pilot_outcomes(data) -> dict:
+    """The pilot's registered failure outcomes (R7) from pilot_values.json: the keys with no passing h, which ran at 4
+    steps per interval, and those with no passing K, where C+L does not reproduce C within 1 %; the file listed in
+    missing when absent."""
+    pv = data.files.get("pilot_values.json")
+    if pv is None:
+        data.miss_file("pilot_values.json")
+        return {"not available": "no pilot_values.json in the results directory"}
+    hf, kf = list(pv.get("h_failed") or []), list(pv.get("K_failed") or [])
+    return {"h_failed": hf, "K_failed": kf,
+            "statements": [f"{k}: {H_FAILED_WORDS}" for k in hf] + [f"{k}: {K_FAILED_WORDS}" for k in kf]}
+
+
 def _h5(data, key, draws):
     try:
         seeds, v = data.log_ratio(key, "S", "U", "H5")
@@ -701,6 +884,7 @@ def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
     h3a, fixes = _h3a_record(data.files["h3a_gate.json"].get(key), key)
     out["h3a"] = h3a
     out["h3a_fixes"] = fixes
+    out["tau_S_sensitivity"] = _tau_report(data, key)            # descriptive, on every key (R4)
     if out["gates"]["failed"]:
         return out
     primary = key == PRIMARY
@@ -774,6 +958,9 @@ def _system(data, key, m, m_source, draws, n_perm=H3B_PERM):
                 if n:
                     defects[f"{arm} {size} {s}"] = n
     out["test_set_defects"] = defects
+    if primary:                                   # PREREG 6 descriptive analyses, on A-primary (no words)
+        out["sensitivities"] = _sensitivities(data, draws, key)
+        out["decoder_only_floor"] = _floor_report(data, key)
     cost = (data.files.get("cost.json") or {}).get(key)
     out["accuracy_cost"] = cost
     return out
@@ -831,7 +1018,9 @@ def analyse(results_dir: str, draws: int = DRAWS, n_perm: int = H3B_PERM, expect
     draws: bootstrap draws (registered 10,000, R6 item 3); n_perm: H3b's permutations and trajectory
     resamples (registered 10,000, item 7); expected: {(key, size, row arm): seeds}, by default the registered
     design (expected_cells)."""
-    data = _Data(load_results(results_dir), expected or expected_cells())
+    if expected is None:                          # the design and the registered descriptive sensitivities
+        expected = {**expected_cells(), **expected_sensitivity_cells()}
+    data = _Data(load_results(results_dir), expected)
     m, m_source = _margin(data.files)
     systems = {k: _system(data, k, m, m_source, draws, n_perm) for k in KEYS}
     rep = {}
@@ -850,7 +1039,8 @@ def analyse(results_dir: str, draws: int = DRAWS, n_perm: int = H3B_PERM, expect
         if k != PRIMARY:
             systems[k]["headline"]["registered"] = False
     systems[PRIMARY]["headline"]["registered"] = True
-    return {"systems": systems, "replication": rep, "missing": data.missing, "errors": data.errors,
+    pilot = _pilot_outcomes(data)
+    return {"systems": systems, "replication": rep, "pilot": pilot, "missing": data.missing, "errors": data.errors,
             "h4_margin": m, "h4_margin_source": m_source, "draws": draws, "bootstrap_seed": BOOT_SEED,
             "n_perm": n_perm, "contingency_steps": data.steps, "r6_items": [dict(x) for x in R6_ITEMS],
             "open": list(OPEN)}

@@ -257,6 +257,15 @@ def full_data_choice(metrics: dict):
                           {int(d): passes(s) for d, s in (metrics.get("conv") or {}).items()})
 
 
+def next_passing_d(metrics: dict, decoder: str, d: int):
+    """The next passing latent dimension above the chosen d, for the latent-dimension sensitivity (PREREG 6): the
+    smallest d' > d of the same decoder kind that passes as full_data_choice judges a d; None if there is none."""
+    def passes(seeds):
+        return bool(seeds) and all(s["passed"] and s.get("passed_long", True) for s in seeds)
+    ok = sorted(int(k) for k, v in (metrics.get(decoder) or {}).items() if int(k) > int(d) and passes(v))
+    return ok[0] if ok else None
+
+
 def gate_ratio(m: dict) -> float:
     """The worst decoder-gate criterion as a multiple of its threshold (<= 1 passes); None criteria
     (system B has no outlet_c and no balance_N) are skipped."""

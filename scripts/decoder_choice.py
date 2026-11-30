@@ -2,7 +2,8 @@
 
 Reads the gate jobs' gate_<name>.json files (kaggle/train_jobs.py gate_jobs; any depth under the
 directory) and writes results/decoder_choice.json:
-  {key: {"decoder": "mlp" | "conv", "d": d}       the smallest d at which every seed passed
+  {key: {"decoder": "mlp" | "conv", "d": d,      the smallest d at which every seed passed, and
+         "d_next": d' | null}                     the next passing d of that decoder (PREREG 6 sensitivity)
        | {"needs_conv": true}                      no MLP d passed and the conv wave has not run
        | {"not_testable": true}}                   neither decoder passes at any d
 plus this script's SHA-256 and every input file's. Every (d, seed) of a decoder kind that ran must be
@@ -20,7 +21,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
-from p3b.latent.autoencoder import full_data_choice  # noqa: E402
+from p3b.latent.autoencoder import full_data_choice, next_passing_d  # noqa: E402
 from p3b.pilot.rules import pilot_key  # noqa: E402
 from p3b.train.cells import cells, gate_specs  # noqa: E402
 
@@ -58,8 +59,8 @@ def main(gate_dir: str, out_path: str, keys=None) -> dict:
                 hashes[os.path.relpath(p, gate_dir).replace(os.sep, "/")] = _sha(p)
             metrics[kind] = by_d
         dec, d = full_data_choice(metrics)
-        if d is not None:
-            out[key] = {"decoder": dec, "d": d}
+        if d is not None:                                   # d_next: the latent-dimension sensitivity's d (PREREG 6)
+            out[key] = {"decoder": dec, "d": d, "d_next": next_passing_d(metrics, dec, d)}
         elif "conv" not in metrics:
             out[key] = {"needs_conv": True}
         else:

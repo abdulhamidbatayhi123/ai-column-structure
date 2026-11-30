@@ -27,9 +27,9 @@ if os.path.isdir(os.path.join(ROOT, "paper1")):            # inside the kit
 
 from p3b.pilot.rules import pilot_key  # noqa: E402
 from p3b.latent.data import layout  # noqa: E402
-from p3b.train.cells import (LEARNED_WITH_AE, SOLVER_ARMS, _pool_size, _train_files, ae_job_name, cells,  # noqa: E402
+from p3b.train.cells import (LEARNED_WITH_AE, SOLVER_ARMS, _train_set, ae_job_name, cells,  # noqa: E402
                              cost_cell, decoder_ood_cell, evaluate_cell, floor_cell, gate_ae, gate_specs, job_name,
-                             train_cell)
+                             learned_with_ae, sens_kind, sensitivity_cells, train_cell, train_cell_ae)
 
 
 def data_dir(c) -> str:
@@ -37,7 +37,8 @@ def data_dir(c) -> str:
 
 
 def decoder_for(c, choice: dict) -> tuple:
-    """(decoder, d) of the cell's system and material from decoder_choice.json."""
+    """(decoder, d) of the cell's system and material from decoder_choice.json; the latent-dimension sensitivity's
+    cells take the next passing d (d_next; PREREG 6), and stop if there is none."""
     key = pilot_key(c.system, c.material)
     if key not in choice:
         raise KeyError(f"{key} is not in decoder_choice.json: run the full-data decoder gate first")
@@ -46,23 +47,29 @@ def decoder_for(c, choice: dict) -> tuple:
         raise RuntimeError(f"{key}: no decoder passes the full-data gate, so it is not testable (PREREG 4)")
     if v.get("needs_conv"):
         raise RuntimeError(f"{key}: no MLP d passed; run the conv gate wave before any cell (PREREG 4)")
+    if sens_kind(c.arm) == "d+":
+        if v.get("d_next") is None:
+            raise RuntimeError(f"{key}: no next passing latent dimension above d = {v['d']}: the latent-dimension "
+                               f"sensitivity cannot be produced (PREREG 6)")
+        return v["decoder"], int(v["d_next"])
     return v["decoder"], int(v["d"])
+
+
+def all_cells(lad: dict, choice: dict | None = None) -> list:
+    """The study's cells and the descriptive sensitivities' (p3b.train.cells.sensitivity_cells)."""
+    return cells(lad) + sensitivity_cells(lad, choice)
 
 
 def train_ae(c, out: str, choice: dict) -> str:
     import torch
-    from p3b.latent.autoencoder import fit_autoencoder, make_autoencoder
-    from p3b.train.cells import _physics
-    from p3b.latent.data import Standardiser, load_set
-    files, _ = _train_files(data_dir(c), c.size, _pool_size(c, {}))
-    ds = load_set(files)
+    from p3b.latent.data import Standardiser
+    from p3b.train.cells import _ae_file
+    ds, _ = _train_set(c, data_dir(c), {})              # degraded for the degraded-data sensitivity
     n_ch, n_out = layout(c.system)
     std = Standardiser.fit(ds.X, ds.n_cells, n_ch, n_out, features=ds.features)
-    torch.manual_seed(c.seed)
     kind, d = decoder_for(c, choice)
-    ae = make_autoencoder(kind, ds.n_cells, n_ch, n_out, d)
-    fit_autoencoder(ae, ds, std, _physics(c.system, c.material, ds), seed=c.seed)
-    path = os.path.join(out, f"ae_{c.system}_{c.material}_{c.size}_s{c.seed}.pt")
+    ae = train_cell_ae(c, ds, std, kind, d)            # plain MSE for the autoencoder-loss sensitivity (R1)
+    path = os.path.join(out, _ae_file(c))
     torch.save(ae.state_dict(), path)
     return path
 
@@ -74,10 +81,14 @@ def cell_pilot(c, pilot: dict, choice: dict | None = None, ladder: dict | None =
     key = pilot_key(c.system, c.material)
     th = pilot["thresholds"][key]
     kind, d = decoder_for(c, choice or {}) if c.arm not in SOLVER_ARMS else (None, None)
+    tau_alt = ((pilot.get("tau_S_sensitivity") or {}).get(key) or {}).get("tau_S_alt")      # R4's sensitivity
     out = {"lr": pilot["lr"], "iterations": pilot["iterations"], "h_steps": pilot["h_steps"][key],
-           "d": d, "decoder": kind, "kappa": th["kappa"], "tau_S": th["tau_S"], "K": pilot["K"].get(key),
+           "d": d, "decoder": kind, "kappa": th["kappa"], "tau_S": th["tau_S"], "tau_S_alt": tau_alt,
+           "K": pilot["K"].get(key),
            "floors": {k[len("violation_"):]: v / 10.0 for k, v in th.items() if k.startswith("violation_")},
            "ladder": list((ladder or {}).get(key, []))}       # the key's H3a fixes (p3b.ladder; U+proj, U+F+proj)
+    if sens_kind(c.arm) == "aemse":                         # its decoder gate is scored like the full-data gate
+        out["css"] = int(pilot["css"][key])
     if c.arm == "U-long":
         if "iterations_ulong" not in pilot:
             raise KeyError("iterations_ulong (S's measured wall-clock) is required for U-long")
@@ -128,7 +139,7 @@ def main(argv=None):
     with open(a.decoder_choice) as f:
         choice = json.load(f)
     if a.ae:
-        c = next(c for c in cells(lad) if c.arm not in SOLVER_ARMS and ae_job_name(c) == a.ae)
+        c = next(c for c in all_cells(lad, choice) if learned_with_ae(c) and ae_job_name(c) == a.ae)
         print(train_ae(c, a.out, choice), flush=True)
         return
     if a.floor:
@@ -153,13 +164,13 @@ def main(argv=None):
         return
     if a.evaluate:
         name, set_name = a.evaluate
-        c = next(c for c in cells(lad) if job_name(c) == name)
+        c = next(c for c in all_cells(lad, choice) if job_name(c) == name)
         with open(a.gate) as f:
             gate = json.load(f)
         print(evaluate_cell(c, set_name, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), gate,
                             weights_from=a.weights_from), flush=True)
         return
-    c = next(c for c in cells(lad) if job_name(c) == a.cell)
+    c = next(c for c in all_cells(lad, choice) if job_name(c) == a.cell)
     print(train_cell(c, data_dir(c), a.out, _with_ladder(c, cell_pilot(c, pilot, choice), lad), deadline=deadline,
                      resume_from=a.resume_from),
           flush=True)
