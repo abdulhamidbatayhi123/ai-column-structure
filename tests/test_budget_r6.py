@@ -63,18 +63,16 @@ def test_every_alone_job_fits_one_session():
         _jobs(flat_inputs(c=2000.0))                         # C's long test far beyond 11 h
 
 
-def test_ladder_retraining_is_a_contingency_line_not_in_the_total():
+def test_the_ladder_reevaluation_is_a_contingency_line_not_in_the_total():
+    """R7 decision 4: the ladder's fixes are rollout-only, so the contingency is the re-evaluation of the full-data
+    projected cells' validation sets at each fix level and the test sets under the fixes, in session hours."""
     t = flat_inputs(s=1.0, step=0.1)
     n = budget.need(t, 3600, 1, 4, 13)
-    lad = n["ladder_contingency"]
-    assert set(lad["levels"]) == {1, 2, 3} and lad["total"] == pytest.approx(sum(lad["levels"].values()))
-    assert lad["levels"][1] > 0 and lad["levels"][2] > lad["levels"][1]             # the DG step costs more
-    assert lad["levels"][3] == pytest.approx(lad["levels"][2])                        # kappa x 10 costs nothing extra
-    assert all("ladder" not in b for b in n["blocks"]) and lad["assumptions"]
-    cells = [c for c in budget.design_cells() if c["arm"] in ("S", "S-M", "S-Pi", "S-L")]
-    # level 1: every retrained cell's training at 2 h (1 s per iteration at every h here) and its validation sets
-    train1 = len(cells) * 3600 * 1.0 / 3600
-    assert lad["levels"][1] > train1
+    lr = n["ladder_reevaluation"]
+    assert set(lr["levels"]) == {1, 2} and lr["levels"][2] > lr["levels"][1] > 0       # the DG step costs more
+    assert lr["test_sets"] > 0 and lr["session_hours"] >= lr["levels"][1] + lr["levels"][2] + lr["test_sets"]
+    assert all("ladder" not in b for b in n["blocks"]) and lr["assumptions"]
+    assert "ladder_contingency" not in n
 
 
 def test_small_blocks_print_with_enough_digits(capsys, monkeypatch):

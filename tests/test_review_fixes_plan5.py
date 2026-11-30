@@ -252,8 +252,10 @@ def _write_all(d, stage, rows_skipped=0):
     for a in LR_ARMS:
         w(d, f"lr_{_tag(a)}.json", {"0.001": 1.0}, stage=collect.restrict(stage, 1))
         w(d, f"curve_{_tag(a)}.json", [[1000, 1.0], [2000, 0.999]], stage=collect.restrict(stage, 2))
+    from p3b.eval.rollout import DEFECT_FLAGS
     w(d, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0, "failed": 0}},
-                           "g2": [1.0], "defects_per_step": {"1": [float("nan")], "2": [0.0, 1e-5]}},
+                           "g2": [1.0], "defects_per_step": {"1": [float("nan")], "2": [0.0, 1e-5]},
+                           "defect_flags": list(DEFECT_FLAGS)},
       stage=collect.restrict(stage, 3))
     w(d, "wall_per_iter.json", {h: {"U": 1.0, "S": 2.0} for h in ("1", "2", "4")}, stage=collect.restrict(stage, 3))
     rng = np.random.default_rng(0)
@@ -295,7 +297,9 @@ def test_M3_a_key_with_no_admissible_h_runs_at_4_and_is_recorded(tmp_path):
     bad = {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1},
            "4": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1}}
     for key, hc in ((KEY, ok), ("B", bad)):
-        pieces._write(tmp_path, f"s_{key}.json", {"h_check": hc, "g2": [1.0], "defects_per_step": {}}, stage=stage)
+        from p3b.eval.rollout import DEFECT_FLAGS
+        pieces._write(tmp_path, f"s_{key}.json", {"h_check": hc, "g2": [1.0], "defects_per_step": {},
+                                                  "defect_flags": list(DEFECT_FLAGS)}, stage=stage)
     with pytest.raises(RuntimeError, match=r"h_failed.*B|B.*h_failed"):
         collect.stage(3, tmp_path, stage, keys=(KEY, "B"))
 

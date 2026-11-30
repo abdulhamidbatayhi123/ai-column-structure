@@ -18,72 +18,17 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from p3b.records import derive_h3a, expected_projected_arms
+from p3b.records import derive_h3a
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 KEY = "A_MOF-303"
 F64 = torch.float64
 
 
-# ---- 1. H3a's three limits ------------------------------------------------------------------------------------
-def _rows_file(d, counts: dict, n_int=100_000, fixes=()):
-    """One results file per projected arm of A-primary: validation and long-validation rows, two trajectories;
-    counts {(arm, set, j): {"defect": k, "S": k, "balance": k}} (default 0)."""
-    os.makedirs(d, exist_ok=True)
-    for arm in expected_projected_arms(KEY):
-        base = {"U+proj": "U", "U+F+proj": "U+F"}.get(arm, arm)
-        rows = []
-        for set_name in ("validation", "long_validation"):
-            for j in range(2):
-                c = counts.get((arm, set_name, j), {})
-                rows.append({"arm": arm, "set": set_name, "seed": 0, "trajectory": j, "n_intervals": n_int,
-                             "flags": {"any_defect": c.get("defect", 0)},
-                             "violations": {"N": 0, "E": 0, "S": c.get("S", 0)},
-                             "balance_violation_intervals": c.get("balance", 0), "failed_cycle": None,
-                             "ladder": {"fixes": list(fixes)}})
-        meta = {"arm": base, "system": "A", "material": "MOF-303", "size": "full", "seed": 0}
-        with open(os.path.join(d, f"{arm.replace('+', 'p')}_{len(fixes)}.json"), "w") as f:
-            json.dump({"meta": meta, "rows": rows}, f)
-
-
-def test_entropy_violations_above_1e4_of_intervals_fail_h3a(tmp_path):
-    _rows_file(tmp_path, {("S-L", "validation", 1): {"S": 11}})            # 1.1e-4 of 100,000 intervals
-    rec = derive_h3a(str(tmp_path), KEY, defect_bound=1e-3, fixes=[])
-    assert rec["record"] == "pending" and rec["fixes"] == ["halve h"]
-    ev = rec["evidence"]
-    assert ev["failed"] == ["entropy"]
-    assert ev["worst"]["entropy"] == {"arm": "S-L", "set": "validation", "seed": 0, "trajectory": 1,
-                                      "share": pytest.approx(1.1e-4)}
-
-
-def test_balance_violations_above_1e4_of_intervals_fail_h3a(tmp_path):
-    _rows_file(tmp_path, {("U+proj", "long_validation", 0): {"balance": 20}})
-    rec = derive_h3a(str(tmp_path), KEY, defect_bound=1e-3, fixes=[])
-    assert rec["record"] == "pending" and rec["evidence"]["failed"] == ["balance"]
-    assert rec["evidence"]["worst"]["balance"]["arm"] == "U+proj"
-
-
-def test_shares_at_the_limits_pass_and_every_share_is_recorded(tmp_path):
-    _rows_file(tmp_path, {("S", "validation", 0): {"S": 10, "balance": 10, "defect": 100}})   # 1e-4, 1e-4, 1e-3
-    rec = derive_h3a(str(tmp_path), KEY, defect_bound=1e-3, fixes=[])
-    assert rec["record"] == "pass"
-    ev = rec["evidence"]
-    assert ev["limits"] == {"defect": 1e-3, "entropy": 1e-4, "balance": 1e-4}
-    assert ev["max_share"] == {"defect": pytest.approx(1e-3), "entropy": pytest.approx(1e-4),
-                               "balance": pytest.approx(1e-4)}
-    assert set(ev["worst"]) == {"defect", "entropy", "balance"} and ev["failed"] == []
-    assert ev["n_rows"] == 4 * len(expected_projected_arms(KEY))
-
-
-def test_a_clean_key_records_no_worst_row(tmp_path):
-    _rows_file(tmp_path, {})
-    ev = derive_h3a(str(tmp_path), KEY, 1e-3, [])["evidence"]
-    assert ev["worst"] == {"defect": None, "entropy": None, "balance": None}
-    assert ev["max_share"] == {"defect": 0.0, "entropy": 0.0, "balance": 0.0}
-
-
+# ---- 1. H3a's three limits (pooled per arm and set: tests/test_r7_review.py) ------------------------------------
 def test_a_row_without_violation_counts_cannot_decide_h3a(tmp_path):
-    _rows_file(tmp_path, {})
+    from test_r7_review import _write
+    _write(tmp_path)
     p = next(f for f in os.listdir(tmp_path) if f.startswith("S-M"))
     doc = json.load(open(os.path.join(tmp_path, p)))
     del doc["rows"][0]["balance_violation_intervals"]
@@ -248,8 +193,10 @@ def test_a_passing_K_writes_no_failure_key(tmp_path):
 
 
 def _s_piece(d, stage, key, rates):
+    from p3b.eval.rollout import DEFECT_FLAGS
     _w(d, f"s_{key}.json", {"h_check": {k: {"viol_rate": v, "stiff_ok": True, "h_rho": 1.0} for k, v in rates.items()},
-                            "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, stage)
+                            "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]},
+                            "defect_flags": list(DEFECT_FLAGS)}, stage)
 
 
 def test_no_passing_h_uses_4_records_the_key_and_triggers_the_redo(tmp_path):
@@ -332,7 +279,12 @@ def test_pilot_rules_record_no_failure_when_everything_passes(tmp_path):
     assert out["h_failed"] == [] and out["K_failed"] == [] and out["positive_control"] == "SUPPORTED"
 
 
-@pytest.mark.parametrize("word", ["SMALL", "INCONCLUSIVE", "REFUTED", "REFUTED (REVERSED)"])
+def test_pilot_rules_accept_a_small_positive_control(tmp_path):
+    _inputs(tmp_path, word="SMALL")                                         # author's decision 6 (M6)
+    assert _load_rules().main(str(tmp_path), str(tmp_path / "pv.json"))["positive_control"] == "SMALL"
+
+
+@pytest.mark.parametrize("word", ["INCONCLUSIVE", "REFUTED", "REFUTED (REVERSED)"])
 def test_pilot_rules_stop_unless_the_positive_control_is_supported(tmp_path, word):
     _inputs(tmp_path, word=word)
     with pytest.raises(SystemExit) as e:

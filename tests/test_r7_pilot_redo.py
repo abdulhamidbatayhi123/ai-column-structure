@@ -30,7 +30,7 @@ def test_the_defect_bound_reads_a_failed_trajectory_as_share_1_and_caps():
     th = rules.thresholds({"N": 1e-7}, [1e-4, -1e-6], [1.0], [0.0] * 99 + [float("nan")], 1e-3, 0.0)
     assert th["defect_bound"] == rules.DEFECT_CAP
     th = rules.thresholds({"N": 1e-7}, [1e-4, -1e-6], [1.0], [0.0] * 100, 1e-3, 0.0)
-    assert th["defect_bound"] == 0.0
+    assert th["defect_bound"] == 1e-4                                       # the floor (author's decision 2)
 
 
 def test_final_does_not_stop_on_a_failed_rollout_and_writes_share_1(tmp_path):
@@ -54,9 +54,11 @@ def test_the_provisional_h_is_a_function_of_the_revision():
 
 
 def _s_piece(d, stage, rates):
+    from p3b.eval.rollout import DEFECT_FLAGS
     pieces._write(d, f"s_{KEY}.json", {"h_check": {k: {"viol_rate": v, "stiff_ok": True, "h_rho": 1.0}
                                                    for k, v in rates.items()},
-                                       "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, stage=stage)
+                                       "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]},
+                                       "defect_flags": list(DEFECT_FLAGS)}, stage=stage)
 
 
 S3 = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}

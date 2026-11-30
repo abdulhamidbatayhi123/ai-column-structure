@@ -47,7 +47,8 @@ def test_stage1_to_3_add_lr_iterations_and_h(tmp_path):
     assert s["iterations"] == 3000
     _w(tmp_path, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0},
                                                "4": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 0.5}},
-                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, s)
+                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]},
+                                   "defect_flags": list(__import__("p3b.eval.rollout", fromlist=["x"]).DEFECT_FLAGS)}, s)
     s = collect.stage(3, tmp_path, s, keys=(KEY,))
     assert s["h_steps"] == {KEY: 2}                 # the grid is {2, 4} (T12)
 
@@ -58,7 +59,8 @@ def test_stage3_stops_for_a_redo_when_the_chosen_h_is_not_the_provisional_one(tm
     s = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}
     _w(tmp_path, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0},
                                                "4": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 0.5}},
-                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]}}, s)
+                                   "g2": [1.0], "defects_per_step": {"2": [0.0], "4": [0.0]},
+                                   "defect_flags": list(__import__("p3b.eval.rollout", fromlist=["x"]).DEFECT_FLAGS)}, s)
     with pytest.raises(RuntimeError, match="redone"):
         collect.stage(3, tmp_path, s, keys=(KEY,))
 

@@ -357,7 +357,7 @@ def test_reads_only_the_results_dir(tmp_path):
 
 
 # ---- R6 (PREREG 6, Analysis specification, items 1-18) ------------------------------------------------------
-DEFECT = {"record": "defect", "fixes": ["halve h", "discrete-gradient integrator", "kappa x 10"]}
+DEFECT = {"record": "defect", "fixes": ["halve h", "discrete-gradient integrator"]}   # R7: two-step ladder
 OOD_FAIL = {"A_MOF-303": [{"field_nrmse": 0.031, "field_nrmse_per_field": [0.031, 0.01, 0.01], "outlet_c": 0.01,
                            "outlet_T": 0.01, "balance_N": 0.004, "balance_E": 0.003, "passed": False}]}
 

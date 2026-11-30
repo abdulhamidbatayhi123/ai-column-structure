@@ -52,11 +52,11 @@ def test_sensitivity_cells_follow_the_prereg():
     assert by["aemse"] == {(a, "full", s) for a in ("U", "S") for s in range(3)}
 
 
-def test_sensitivity_s_cells_carry_the_keys_h3a_fixes_and_u_cells_none():
-    sens = sensitivity_cells({KEY: ["halve h"]})
-    assert all(c.ladder == ("halve h",) for c in sens if c.arm.startswith("S|"))
-    assert all(c.ladder == () for c in sens if not c.arm.startswith("S|"))
-    assert all(job_name(c).endswith("-x1") for c in sens if c.arm.startswith("S|"))
+def test_sensitivity_s_cells_are_evaluated_under_the_keys_fixes_with_their_own_weights():
+    from p3b.train.cells import _ladder_of
+    c = next(c for c in sensitivity_cells() if c.arm == "S|aemse")
+    lad = _ladder_of(c, c.arm, {"h_steps": 2, "kappa": 1e-3, "ladder": ["halve h"]})
+    assert lad["h_steps"] == 4 and lad["fixes"] == ["halve h"] and "-x" not in job_name(c)
 
 
 def test_no_next_passing_d_leaves_the_latent_dimension_sensitivity_out():

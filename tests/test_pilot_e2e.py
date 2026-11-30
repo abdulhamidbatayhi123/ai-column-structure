@@ -78,7 +78,7 @@ def test_pilot_dry_run_end_to_end(gen, tmp_path):
     pc = inputs / "positive_control.json"
     word = __import__("json").loads(pc.read_text())["word"]
     assert word in ("SUPPORTED", "SMALL", "REFUTED", "REFUTED (REVERSED)", "INCONCLUSIVE")
-    if word != "SUPPORTED":                     # R7: the rules stop unless the positive control is SUPPORTED
+    if word not in ("SUPPORTED", "SMALL"):      # R7: the rules stop unless the control is SUPPORTED or SMALL
         with pytest.raises(SystemExit, match="positive control"):
             pr.main(str(inputs), str(tmp_path / "pilot_values.json"))
         pc.write_text('{"word": "SUPPORTED"}')  # tiny models: the rest of the dry run as if it had passed
