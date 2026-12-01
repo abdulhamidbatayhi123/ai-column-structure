@@ -1,0 +1,125 @@
+{
+ "S@h2": {
+  "skipped_per_100": [
+   5,
+   1,
+   6,
+   7,
+   21,
+   13,
+   14,
+   20,
+   13,
+   19,
+   19,
+   26,
+   23,
+   17,
+   20,
+   25,
+   23,
+   19,
+   21,
+   17
+  ],
+  "skipped_total": 329,
+  "skip_reasons": {
+   "linalg: linalg.svd: (Batch element 4): The algorithm failed to conve": 43,
+   "linalg: linalg.svd: (Batch element 6): The algorithm failed to conve": 46,
+   "linalg: linalg.svd: (Batch element 1): The algorithm failed to conve": 27,
+   "linalg: linalg.svd: (Batch element 7): The algorithm failed to conve": 49,
+   "linalg: linalg.svd: (Batch element 0): The algorithm failed to conve": 41,
+   "linalg: linalg.svd: (Batch element 2): The algorithm failed to conve": 36,
+   "linalg: linalg.svd: (Batch element 3): The algorithm failed to conve": 49,
+   "linalg: linalg.svd: (Batch element 5): The algorithm failed to conve": 38
+  },
+  "too_many_skipped": true,
+  "val_rollouts_failed": 5,
+  "val_rollouts": 16,
+  "val_fail_reasons": [
+   "_LinAlgError: linalg.svd: (Batch element 0): The algorithm failed to converge be"
+  ],
+  "h_rho": 17.226025885996403,
+  "stiff_ok": false,
+  "minutes": 100.3
+ },
+ "S@h4": {
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0,
+   0,
+   0
+  ],
+  "skipped_total": 1,
+  "skip_reasons": {
+   "linalg: linalg.svd: (Batch element 1): The algorithm failed to conve": 1
+  },
+  "too_many_skipped": false,
+  "val_rollouts_failed": 0,
+  "val_rollouts": 16,
+  "val_fail_reasons": [],
+  "h_rho": 8.63839566091417,
+  "stiff_ok": false,
+  "minutes": 250.2
+ },
+ "S-Pi@h2": {
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   4,
+   10,
+   19,
+   9,
+   8,
+   10,
+   9,
+   15,
+   16,
+   21,
+   10,
+   23,
+   14,
+   18,
+   15,
+   21,
+   7
+  ],
+  "skipped_total": 229,
+  "skip_reasons": {
+   "linalg: linalg.svd: (Batch element 1): The algorithm failed to conve": 28,
+   "linalg: linalg.svd: (Batch element 2): The algorithm failed to conve": 24,
+   "linalg: linalg.svd: (Batch element 6): The algorithm failed to conve": 29,
+   "linalg: linalg.svd: (Batch element 0): The algorithm failed to conve": 23,
+   "linalg: linalg.svd: (Batch element 4): The algorithm failed to conve": 30,
+   "linalg: linalg.svd: (Batch element 5): The algorithm failed to conve": 34,
+   "linalg: linalg.svd: (Batch element 7): The algorithm failed to conve": 35,
+   "linalg: linalg.svd: (Batch element 3): The algorithm failed to conve": 26
+  },
+  "too_many_skipped": true,
+  "val_rollouts_failed": 12,
+  "val_rollouts": 16,
+  "val_fail_reasons": [
+   "_LinAlgError: linalg.svd: (Batch element 0): The algorithm failed to converge be"
+  ],
+  "h_rho": 0.9380331422868519,
+  "stiff_ok": true,
+  "minutes": 102.7
+ }
+}
