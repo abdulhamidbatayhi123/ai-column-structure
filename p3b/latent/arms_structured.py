@@ -20,7 +20,8 @@ import torch
 from torch import nn
 
 from p3b.latent.autoencoder import _mlp, small_last, zero_last
-from p3b.latent.integrate import RANK_TOL, balance_project, rank_deficient, rk4_step, stage_quadrature
+from p3b.latent.integrate import (RANK_TOL, balance_project, checked_pinv, rank_deficient, rk4_step,
+                                  stage_quadrature)
 
 
 def structure_terms(B, dS, G, A, targets, phi, kappa: float, rank_tol: float = RANK_TOL,
@@ -35,8 +36,8 @@ def structure_terms(B, dS, G, A, targets, phi, kappa: float, rank_tol: float = R
     norms = B.norm(dim=-2, keepdim=True)
     norms = torch.where(norms > 0, norms, torch.ones_like(norms))
     Bs = B / norms
-    rank_def = rank_deficient(Bs.transpose(-1, -2), rank_tol)
-    Bp = torch.linalg.pinv(Bs, rtol=rank_tol)                    # (n, m, d)
+    rank_def = rank_deficient(Bs.transpose(-1, -2), rank_tol, "structure_terms: rank test of B")
+    Bp = checked_pinv(Bs, rank_tol, "structure_terms: pinv(B)")  # (n, m, d)
     eye = torch.eye(d, dtype=B.dtype).expand(n, d, d)
     P = eye - Bs @ Bp
     g = (P @ dS.unsqueeze(-1)).squeeze(-1)                       # P grad S
@@ -49,7 +50,7 @@ def structure_terms(B, dS, G, A, targets, phi, kappa: float, rank_tol: float = R
     if port_projection:
         BT = Bs.transpose(-1, -2)                                 # (n, m, d)
         r = targets / norms.squeeze(-2) - (BT @ G.unsqueeze(-1)).squeeze(-1)
-        Pi = G + (torch.linalg.pinv(BT, rtol=rank_tol) @ r.unsqueeze(-1)).squeeze(-1)
+        Pi = G + (checked_pinv(BT, rank_tol, "structure_terms: pinv(B^T)") @ r.unsqueeze(-1)).squeeze(-1)
         delta = phi - (dS * Pi).sum(-1)
         lam = torch.clamp(delta, min=0.0) / (g2 + kappa)
         Pi = Pi + lam.unsqueeze(-1) * g

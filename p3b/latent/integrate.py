@@ -19,6 +19,38 @@ import torch
 RANK_TOL = 1e-8
 
 
+class NonFiniteProjectionInput(torch.linalg.LinAlgError):
+    """A projection's matrix (the structured arms' B = [grad E^, grad N^], or the balance Jacobian) holds a
+    non-finite entry, so its decomposition failed: the state it was evaluated at has diverged (a decoded state
+    outside the range where the physical functionals are finite). torch.linalg reports this as "The algorithm failed
+    to converge"; it never fails on a finite matrix of these shapes (pre-freeze revision R8). It is raised only where
+    torch.linalg raised, and it is a LinAlgError, so every handler counts it exactly as before (the trainer's skipped
+    windows, the rollouts' failures, R7's projection defects); only the reason is named."""
+
+
+def _decomposed(fn, M, where: str):
+    try:
+        return fn(M)
+    except torch.linalg.LinAlgError as exc:
+        bad = ~torch.isfinite(M.detach()).reshape(-1, M.shape[-2] * M.shape[-1]).all(-1)
+        if bool(bad.any()):
+            raise NonFiniteProjectionInput(
+                f"{where}: non-finite entries in batch element(s) {bad.nonzero()[:, 0].tolist()[:8]} (a diverged "
+                f"state); torch.linalg: {exc}") from exc
+        raise
+
+
+def checked_svdvals(M, where: str = "projection"):
+    """torch.linalg.svdvals(M), unchanged; its failure on a non-finite M is raised as NonFiniteProjectionInput."""
+    return _decomposed(torch.linalg.svdvals, M, where)
+
+
+def checked_pinv(M, rtol: float, where: str = "projection"):
+    """torch.linalg.pinv(M, rtol=rtol), unchanged; its failure on a non-finite M is raised as
+    NonFiniteProjectionInput."""
+    return _decomposed(lambda A: torch.linalg.pinv(A, rtol=rtol), M, where)
+
+
 def rk4_step(f, z, h):
     """One classical RK4 step. Returns (z_new, [z1, z2, z3, z4]), the four stage states."""
     z1 = z
@@ -54,10 +86,10 @@ def row_scaled(J):
     return J / torch.where(norms > 0, norms, torch.ones_like(norms)), norms
 
 
-def rank_deficient(Js, rank_tol: float = RANK_TOL):
+def rank_deficient(Js, rank_tol: float = RANK_TOL, where: str = "rank test"):
     """Fewer than m singular values above rank_tol times the largest (rows already unit-scaled)."""
     with torch.no_grad():
-        s = torch.linalg.svdvals(Js)
+        s = checked_svdvals(Js, where)
         return (s > rank_tol * s[..., :1]).sum(-1) < Js.shape[-2]
 
 
@@ -86,16 +118,18 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
     zs = z.detach()
     deficient = torch.zeros(z.shape[0], dtype=torch.bool)
     at_zs = None                                   # (c, J) already evaluated at the final zs
-    for _ in range(iters):
+    for it in range(iters):
         c, J = _jacobian(cons, zs)
         todo = ~((c - td).abs() <= tol * sc).all(-1)          # per sample: a converged one is left alone
         if not bool(todo.any()):
             at_zs = (c, J)
             break
         Js, norms = row_scaled(J)
-        deficient |= rank_deficient(Js, rank_tol) & todo
+        # the iteration in the name (R8): 0 is the projected step's own input, >= 1 an iterate the projection made
+        where = f"balance projection, Gauss-Newton iteration {it}"
+        deficient |= rank_deficient(Js, rank_tol, where + ": rank test") & todo
         r = (c - td) / torch.where(norms[..., 0] > 0, norms[..., 0], torch.ones_like(norms[..., 0]))
-        step = (torch.linalg.pinv(Js, rtol=rank_tol) @ r.unsqueeze(-1)).squeeze(-1)
+        step = (checked_pinv(Js, rank_tol, where + ": step") @ r.unsqueeze(-1)).squeeze(-1)
         zs = torch.where(todo.unsqueeze(-1), zs - step, zs)
     c, J = at_zs if at_zs is not None else _jacobian(cons, zs)
     rel = ((c - td).abs() / sc)
@@ -104,7 +138,7 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
         return zs, info
     Js, norms = row_scaled(J)
     nz = torch.where(norms[..., 0] > 0, norms[..., 0], torch.ones_like(norms[..., 0]))
-    Jp = torch.linalg.pinv(Js, rtol=rank_tol)                                  # (batch, d, m)
+    Jp = checked_pinv(Js, rank_tol, "balance projection, tangent at the result")   # (batch, d, m)
     dzin = z - z.detach()
     tangent = dzin - (Jp @ (Js @ dzin.unsqueeze(-1))).squeeze(-1)
     z_out = zs - (Jp @ ((c - target) / nz).unsqueeze(-1)).squeeze(-1) + tangent

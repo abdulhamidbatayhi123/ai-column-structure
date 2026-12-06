@@ -27,7 +27,7 @@ from p3b.latent.discrete_gradient import dg_projected_step, dg_structured_step
 from p3b.latent.arms_unstructured import count_params, penalty_loss, penalty_weight
 from p3b.latent.autoencoder import cosine_lr
 from p3b.latent.data import windows
-from p3b.latent.integrate import rk4_step, stage_quadrature
+from p3b.latent.integrate import NonFiniteProjectionInput, rk4_step, stage_quadrature
 
 PROJECTED = ("S", "S-M", "S-Pi", "S-L")
 KINDS = ("U", "U+F", "P", "S", "S-M", "S-Pi", "S-L", "FNO", "U+proj", "U+F+proj")
@@ -224,9 +224,12 @@ def train(arm: Arm, ds, cfg: TrainConfig) -> dict:
         Fs, target = std.encode_features(F), std.encode(X)
         try:
             loss = _window_loss(arm, cfg, x0, Fs, R, dt, target, hist, norm, std)
-        except torch.linalg.LinAlgError:
+        except torch.linalg.LinAlgError as exc:
             loss = None
+            _skip_reason(hist, "non-finite state" if isinstance(exc, NonFiniteProjectionInput) else "linalg")
         if loss is None or not bool(torch.isfinite(loss)):
+            if loss is not None:
+                _skip_reason(hist, "non-finite loss")
             hist["skipped"] += 1                      # a diverged window never updates the weights
             hist["loss"].append(float("nan"))
             hist["lr"].append(lr)
@@ -245,6 +248,14 @@ def train(arm: Arm, ds, cfg: TrainConfig) -> dict:
     hist["wall_s"] = cpu_before + time.process_time() - t0     # all sessions
     hist.pop("cpu_s_done", None)
     return hist
+
+
+def _skip_reason(hist: dict, reason: str) -> None:
+    """Why a window was skipped (R8): "non-finite state" (a projection's matrix held a non-finite entry, i.e. the
+    rollout diverged inside a projected step), "non-finite loss" (it diverged elsewhere), "linalg" (a decomposition
+    failed on a finite matrix). The skipped count itself is unchanged (PREREG 4)."""
+    reasons = hist.setdefault("skip_reasons", {})
+    reasons[reason] = reasons.get(reason, 0) + 1
 
 
 def _window_loss(arm, cfg, x0, Fs, R, dt, target, hist, norm, std):
