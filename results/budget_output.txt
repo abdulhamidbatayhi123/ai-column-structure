@@ -1,40 +1,11 @@
 inputs: latent training from timing_ceiling.json (d = 64) for its arms; batched steps, C, MUSCL-C, autoencoders and the reference from timing_ceiling.json; C+L from timing_cplusl_train.json and timing_cplusl_eval.json
 8000 iterations; 13 cycles to the cyclic steady state in H6 (assumed); 300 s start-up per Kaggle session (a typical estimate: first log lines at 141 to 317 s)
 implemented layout: one-thread jobs packed four per session (kaggle/run_queue.py pack_jobs), each member 2.03 x slower than alone (timing_concurrency_batch.json, d = 16 training); alternative: one job per session, latent training at the four-thread cost (timing_arms.json)
+h = 4 training cost of S: linear model through h = 1 and 2 (timing table) 3.755 s/iteration at h = 2, 7.555 at h = 4 (ratio 2.012); 2,000 iterations = 125.2 and 251.8 min of training alone
+  measured (r8 diagnostic, results/r8_diag/out/train_diag.json; Kaggle, one thread, lr 3e-4, 8 windows x 20 intervals; each run's minutes include 20 checkpoint saves, a 16-trajectory one-cycle validation rollout and an h check): S at h = 2 100.3 min (329 of 2,000 iterations skipped), at h = 4 250.2 min (1 skipped); measured over model 0.80 at h = 2, 0.99 at h = 4; measured h4/h2 2.495 = 1.24 x the model's
+  used: the structured arms' (S, S-L, S-M, S-Pi; U-long at S's) h = 4 training at their h = 2 cost x 2.495 (measured for S only, carried over to S-L, S-M, S-Pi; a ratio of whole-kernel minutes; the h = 2 run's skipped iterations stop before the backward pass, so an upper bound if anything); every other arm's training and every rollout step: linear in h (extrapolated)
 
-h = 2, K = 1 (840 jobs):
-  reference data (confirmatory sets)         77.6 h
-  autoencoders                               60.1 h
-  training, latent arms                     956.3 h
-  evaluation, latent arms                   173.2 h
-  evaluation, solver arms                    61.5 h
-  training, C+L                              35.8 h
-  decoder-only floor                         14.3 h
-  decoder check on OOD                     0.0309 h
-  cost measurement                           26.1 h
-  H6 searches and reference checks          100.3 h
-  total, one-run CPU hours                 1505.2 h
-  H3a ladder re-evaluation (contingency)    715.9 session hours packed, not in the total (one-run CPU hours: validation sets 53.7 at fix 1, 268.4 at fix 2; the test sets under both fixes +626.4; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
-  session hours, packed four per session    1016.5 h (268 sessions, 229 kernels); core after every reduction    809.5 h
-  session hours, one job per session        1668.3 h (858 sessions, 840 kernels); core after every reduction   1290.0 h
-
-h = 4, K = 1 (840 jobs):
-  reference data (confirmatory sets)         77.6 h
-  autoencoders                               60.1 h
-  training, latent arms                    1922.2 h
-  evaluation, latent arms                   340.6 h
-  evaluation, solver arms                    61.5 h
-  training, C+L                              35.8 h
-  decoder-only floor                         28.0 h
-  decoder check on OOD                     0.0309 h
-  cost measurement                           40.4 h
-  H6 searches and reference checks          130.0 h
-  total, one-run CPU hours                 2696.2 h
-  H3a ladder re-evaluation (contingency)   1414.8 session hours packed, not in the total (one-run CPU hours: validation sets 106.2 at fix 1, 531.1 at fix 2; the test sets under both fixes +1241.2; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
-  session hours, packed four per session    1707.0 h (324 sessions, 229 kernels); core after every reduction   1292.4 h
-  session hours, one job per session        2962.8 h (963 sessions, 840 kernels); core after every reduction   2230.3 h
-
-h = 2, K = 4 (840 jobs):
+all keys at 2 (h = 2), K = 4 (840 jobs):
   reference data (confirmatory sets)         77.6 h
   autoencoders                               60.1 h
   training, latent arms                     956.3 h
@@ -50,10 +21,10 @@ h = 2, K = 4 (840 jobs):
   session hours, packed four per session    1073.2 h (272 sessions, 229 kernels); core after every reduction    866.2 h
   session hours, one job per session        1771.5 h (864 sessions, 840 kernels); core after every reduction   1393.1 h
 
-h = 4, K = 4 (840 jobs):
+all keys at 4 (h = 4), K = 4 (840 jobs):
   reference data (confirmatory sets)         77.6 h
   autoencoders                               60.1 h
-  training, latent arms                    1922.2 h
+  training, latent arms                    2216.8 h
   evaluation, latent arms                   340.6 h
   evaluation, solver arms                    70.5 h
   training, C+L                             108.2 h
@@ -61,9 +32,115 @@ h = 4, K = 4 (840 jobs):
   decoder check on OOD                     0.0309 h
   cost measurement                           40.7 h
   H6 searches and reference checks          151.0 h
-  total, one-run CPU hours                 2798.9 h
+  total, one-run CPU hours                 3093.5 h
   H3a ladder re-evaluation (contingency)   1414.8 session hours packed, not in the total (one-run CPU hours: validation sets 106.2 at fix 1, 531.1 at fix 2; the test sets under both fixes +1241.2; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
-  session hours, packed four per session    1763.7 h (328 sessions, 229 kernels); core after every reduction   1349.1 h
-  session hours, one job per session        3066.0 h (969 sessions, 840 kernels); core after every reduction   2333.5 h
+  session hours, packed four per session    1936.4 h (348 sessions, 229 kernels); core after every reduction   1459.2 h
+  session hours, one job per session        3398.2 h (1021 sessions, 840 kernels); core after every reduction   2552.7 h
+
+A_MOF-303 at 4, others at 2 (h = {'A_MOF-303': 4, 'A_Al-fumarate': 2, 'B': 2}), K = 4 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                    1790.4 h
+  evaluation, latent arms                   288.1 h
+  evaluation, solver arms                    70.5 h
+  training, C+L                             108.2 h
+  decoder-only floor                         28.0 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           34.2 h
+  H6 searches and reference checks          151.0 h
+  total, one-run CPU hours                 2608.1 h
+  H3a ladder re-evaluation (contingency)   1239.9 session hours packed, not in the total (one-run CPU hours: validation sets 85.8 at fix 1, 428.8 at fix 2; the test sets under both fixes +1073.8; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1723.0 h (329 sessions, 229 kernels); core after every reduction   1290.1 h
+  session hours, one job per session        2865.9 h (967 sessions, 840 kernels); core after every reduction   2128.8 h
+
+A_MOF-303 and A_Al-fumarate at 4, B at 2 (h = {'A_MOF-303': 4, 'A_Al-fumarate': 4, 'B': 2}), K = 4 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                    1927.0 h
+  evaluation, latent arms                   305.8 h
+  evaluation, solver arms                    70.5 h
+  training, C+L                             108.2 h
+  decoder-only floor                         28.0 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           37.0 h
+  H6 searches and reference checks          151.0 h
+  total, one-run CPU hours                 2765.2 h
+  H3a ladder re-evaluation (contingency)   1302.0 session hours packed, not in the total (one-run CPU hours: validation sets 92.1 at fix 1, 460.7 at fix 2; the test sets under both fixes +1125.9; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1807.4 h (337 sessions, 229 kernels); core after every reduction   1388.0 h
+  session hours, one job per session        3037.2 h (985 sessions, 840 kernels); core after every reduction   2300.1 h
+
+all keys at 2 (h = 2), K = 1 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                     956.3 h
+  evaluation, latent arms                   173.2 h
+  evaluation, solver arms                    61.5 h
+  training, C+L                              35.8 h
+  decoder-only floor                         14.3 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           26.1 h
+  H6 searches and reference checks          100.3 h
+  total, one-run CPU hours                 1505.2 h
+  H3a ladder re-evaluation (contingency)    715.9 session hours packed, not in the total (one-run CPU hours: validation sets 53.7 at fix 1, 268.4 at fix 2; the test sets under both fixes +626.4; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1016.5 h (268 sessions, 229 kernels); core after every reduction    809.5 h
+  session hours, one job per session        1668.3 h (858 sessions, 840 kernels); core after every reduction   1290.0 h
+
+all keys at 4 (h = 4), K = 1 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                    2216.8 h
+  evaluation, latent arms                   340.6 h
+  evaluation, solver arms                    61.5 h
+  training, C+L                              35.8 h
+  decoder-only floor                         28.0 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           40.4 h
+  H6 searches and reference checks          130.0 h
+  total, one-run CPU hours                 2990.8 h
+  H3a ladder re-evaluation (contingency)   1414.8 session hours packed, not in the total (one-run CPU hours: validation sets 106.2 at fix 1, 531.1 at fix 2; the test sets under both fixes +1241.2; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1879.7 h (344 sessions, 229 kernels); core after every reduction   1402.5 h
+  session hours, one job per session        3295.0 h (1015 sessions, 840 kernels); core after every reduction   2449.5 h
+
+A_MOF-303 at 4, others at 2 (h = {'A_MOF-303': 4, 'A_Al-fumarate': 2, 'B': 2}), K = 1 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                    1790.4 h
+  evaluation, latent arms                   288.1 h
+  evaluation, solver arms                    61.5 h
+  training, C+L                              35.8 h
+  decoder-only floor                         28.0 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           33.9 h
+  H6 searches and reference checks          130.0 h
+  total, one-run CPU hours                 2505.4 h
+  H3a ladder re-evaluation (contingency)   1239.9 session hours packed, not in the total (one-run CPU hours: validation sets 85.8 at fix 1, 428.8 at fix 2; the test sets under both fixes +1073.8; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1666.3 h (325 sessions, 229 kernels); core after every reduction   1233.3 h
+  session hours, one job per session        2762.7 h (961 sessions, 840 kernels); core after every reduction   2025.6 h
+
+A_MOF-303 and A_Al-fumarate at 4, B at 2 (h = {'A_MOF-303': 4, 'A_Al-fumarate': 4, 'B': 2}), K = 1 (840 jobs):
+  reference data (confirmatory sets)         77.6 h
+  autoencoders                               60.1 h
+  training, latent arms                    1927.0 h
+  evaluation, latent arms                   305.8 h
+  evaluation, solver arms                    61.5 h
+  training, C+L                              35.8 h
+  decoder-only floor                         28.0 h
+  decoder check on OOD                     0.0309 h
+  cost measurement                           36.7 h
+  H6 searches and reference checks          130.0 h
+  total, one-run CPU hours                 2662.5 h
+  H3a ladder re-evaluation (contingency)   1302.0 session hours packed, not in the total (one-run CPU hours: validation sets 92.1 at fix 1, 460.7 at fix 2; the test sets under both fixes +1125.9; every key needs both fixes; 2 x the RK4 steps from level 1; the discrete-gradient step 5 x an RK4 step at level 2 (formulation 5.4: 3 to 5 x); no retraining)
+  session hours, packed four per session    1750.7 h (333 sessions, 229 kernels); core after every reduction   1331.3 h
+  session hours, one job per session        2934.0 h (979 sessions, 840 kernels); core after every reduction   2196.9 h
+
+scenarios, packed four per session, against the ceiling 1,300 session hours and the freeze limit 1,170 (PREREG 11: at the freeze the need with every reduction applied must fit under the ceiling with a margin of 10% of the ceiling); the ladder re-evaluation is a contingency, not in the need (core + ladder shown against the ceiling)
+  scenario all keys at 2                              K = 4: need  1073.2 h; core   866.2 h (fits the freeze limit by  303.8 h); ladder on the core + 560.4 h (core + ladder  1426.6 h, over the ceiling); ladder on the full need +715.9 h
+  scenario all keys at 4                              K = 4: need  1936.4 h; core  1459.2 h (over the freeze limit by  289.2 h); ladder on the core +1106.7 h (core + ladder  2565.9 h, over the ceiling); ladder on the full need +1414.8 h
+  scenario A_MOF-303 at 4, others at 2                K = 4: need  1723.0 h; core  1290.1 h (over the freeze limit by  120.1 h); ladder on the core + 961.8 h (core + ladder  2251.8 h, over the ceiling); ladder on the full need +1239.9 h
+  scenario A_MOF-303 and A_Al-fumarate at 4, B at 2   K = 4: need  1807.4 h; core  1388.0 h (over the freeze limit by  218.0 h); ladder on the core +1023.9 h (core + ladder  2411.9 h, over the ceiling); ladder on the full need +1302.0 h
+  scenario all keys at 2                              K = 1: need  1016.5 h; core   809.5 h (fits the freeze limit by  360.5 h); ladder on the core + 560.4 h (core + ladder  1369.8 h, over the ceiling); ladder on the full need +715.9 h
+  scenario all keys at 4                              K = 1: need  1879.7 h; core  1402.5 h (over the freeze limit by  232.5 h); ladder on the core +1106.7 h (core + ladder  2509.2 h, over the ceiling); ladder on the full need +1414.8 h
+  scenario A_MOF-303 at 4, others at 2                K = 1: need  1666.3 h; core  1233.3 h (over the freeze limit by   63.3 h); ladder on the core + 961.8 h (core + ladder  2195.1 h, over the ceiling); ladder on the full need +1239.9 h
+  scenario A_MOF-303 and A_Al-fumarate at 4, B at 2   K = 1: need  1750.7 h; core  1331.3 h (over the freeze limit by  161.3 h); ladder on the core +1023.9 h (core + ladder  2355.2 h, over the ceiling); ladder on the full need +1302.0 h
 
 contingency, not in the totals: a conv gate wave (65 autoencoders) at 5.2 x the MLP's time adds about 229 h of work

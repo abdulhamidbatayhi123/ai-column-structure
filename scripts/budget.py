@@ -3,8 +3,18 @@
 Training runs per arm come from the PREREG design table and the descriptive sensitivities; the cost of
 one run is seconds per iteration (one thread, `results/timing_arms.json`, Kaggle) times the iteration
 count, both chosen in the pilot (PREREG 10: one iteration count for every arm, h RK4 steps per
-snapshot interval). h = 4 was not timed: it is extrapolated linearly through h = 1 and 2 (cost = a + b h).
-U-long trains for S's wall-clock. The reduction order is PREREG Section 11 / compute_3B Section 3.
+snapshot interval). h = 4 was not timed by the timing kernels: it is extrapolated linearly through h = 1 and 2
+(cost = a + b h), except the structured arms' training (S, S-L, S-M, S-Pi; U-long trains for S's wall-clock): the
+r8 diagnostic (results/r8_diag/out/train_diag.json, Kaggle, one thread) measured S's 2,000-iteration training at
+h = 2 and h = 4, and where that ratio is materially (> 10 %) above the linear model's, the structured arms' h = 4
+cost per iteration is their measured h = 2 cost times S's measured ratio. Assumptions: the ratio is measured for S
+only and carried over to S-L, S-M and S-Pi; it is a ratio of whole-kernel minutes (training plus 20 checkpoint saves,
+a 16-trajectory one-cycle validation rollout and an h check, all at the run's h); the h = 2 run skipped 329 of 2,000
+iterations (a skipped iteration stops before the backward pass), so the ratio is, if anything, an upper bound. The
+evaluation's rollout steps keep the linear model.
+h is priced PER KEY (AgentHub ruling 2026-12-04, R8 item 4; PREREG 10 chooses h per key): jobs(), need() and
+ladder_reevaluation() take h as an int (every key) or a dict {key: steps}; each cell is priced at its key's h, the
+floor and H6 (A-primary only) at A-primary's. The reduction order is PREREG Section 11 / compute_3B Section 3.
 
 `need` (T8 DOC-2, DOC-7, R1-6) is the whole confirmatory need, every block from a measured cost: latent
 training, C+L training at the pilot's K (results/timing_cplusl_train.json; only measured K are accepted),
@@ -51,10 +61,54 @@ def training_runs() -> dict:
     return runs
 
 
-def _s_per_iteration(timing: dict, arm: str, h: int) -> float:
-    t = timing["train"]
+STRUCTURED = ("S", "S-L", "S-M", "S-Pi")            # their h = 4 training takes S's measured h4/h2 ratio
+H4_MATERIAL = 0.10                                   # the measured ratio is used when > 10 % above the linear model's
+
+
+def _linear_s_per_iteration(t: dict, arm: str, h: int) -> float:
     s1, s2 = t[f"{arm}|h1|t1"]["wall_s_per_iteration"], t[f"{arm}|h2|t1"]["wall_s_per_iteration"]
     return s1 + (s2 - s1) * (h - 1)                      # a + b h through (1, s1) and (2, s2)
+
+
+def _s_per_iteration(timing: dict, arm: str, h: int) -> float:
+    m = timing.get("h4_over_h2")
+    if h == 4 and m and arm in STRUCTURED:
+        return timing["train"][f"{arm}|h2|t1"]["wall_s_per_iteration"] * m["ratio"]
+    return _linear_s_per_iteration(timing["train"], arm, h)
+
+
+def measured_h4_ratio(results: str) -> dict | None:
+    """S's measured 2,000-iteration minutes at h = 4 over h = 2 (the r8 diagnostic, Kaggle, one thread)."""
+    p = os.path.join(results, "r8_diag", "out", "train_diag.json")
+    if not os.path.exists(p):
+        return None
+    d = json.load(open(p))
+    if not all(k in d and "minutes" in d[k] for k in ("S@h2", "S@h4")):
+        return None
+    mins = {k: d[k]["minutes"] for k in ("S@h2", "S@h4")}
+    return {"minutes": mins, "ratio": mins["S@h4"] / mins["S@h2"],
+            "skipped": {k: d[k].get("skipped_total") for k in ("S@h2", "S@h4")},
+            "source": "results/r8_diag/out/train_diag.json"}
+
+
+def h4_multiplier(train: dict, measured: dict | None) -> float | None:
+    """The measured ratio, if materially above the linear model's h4/h2 for S (train: the timing table)."""
+    if not measured:
+        return None
+    model = _linear_s_per_iteration(train, "S", 4) / _linear_s_per_iteration(train, "S", 2)
+    return measured["ratio"] if measured["ratio"] > model * (1 + H4_MATERIAL) else None
+
+
+def _check_h(h) -> None:
+    if not isinstance(h, int):
+        missing = [k for k in (P_KEY, R_KEY, B_KEY) if k not in h]
+        if missing:
+            raise KeyError(f"h has no steps for {missing}")
+
+
+def _hk(h, key: str) -> int:
+    """A key's h: h itself if an int, else h[key] (KeyError if the dict lacks the key)."""
+    return h if isinstance(h, int) else int(h[key])
 
 
 def run_hours(timing: dict, arm: str, iterations: int, h: int, c_plus_l_hours: float | None = None) -> float:
@@ -226,6 +280,11 @@ def _ref_s(t: dict, key: str) -> float:
 # ---- the job list (T8 ceiling review, 2026-11-17) ---------------------------------------------------------
 REDUCTION_ORDER = ["degraded-data sensitivity", "U-long", "S-Pi", "latent-dimension sensitivity",
                    "autoencoder-loss sensitivity", "MUSCL-C", "sizes 16 and 128 to 2 seeds", "System B S-L"]
+CEILING = 1300.0          # Kaggle session hours (PREREG 11, R2; p3b.train.cells.CEILING_H)
+FREEZE_MARGIN = 0.10      # PREREG 11: at the freeze the core must fit under the ceiling with a margin of 10 % of it
+SCENARIOS = [("all keys at 2", 2), ("all keys at 4", 4),
+             ("A_MOF-303 at 4, others at 2", {P_KEY: 4, R_KEY: 2, B_KEY: 2}),
+             ("A_MOF-303 and A_Al-fumarate at 4, B at 2", {P_KEY: 4, R_KEY: 4, B_KEY: 2})]
 _SENS_STEP = {"degraded-data sensitivity": "noise", "latent-dimension sensitivity": "d+",
               "autoencoder-loss sensitivity": "aemse"}
 GATED = ("long_test", "ood")                     # the test sets; a cell is evaluated on those its system has
@@ -311,12 +370,15 @@ def _t4(t: dict, arm: str, h: int) -> float:
     return r.get(f"{'S' if arm == 'U-long' else arm}|h{min(h, 2)}", 1.0)
 
 
-def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, four_threads: bool = False) -> list:
+def jobs(t: dict, cs: list, iterations: int, h, K: int, n_css: int = 13, four_threads: bool = False) -> list:
     """The confirmatory jobs, each {"kind", "stage", "hours", "blocks": {block: hours}} at one thread (or, with
     four_threads, the latent training at the measured four-thread cost): reference data (stage 0), the
     autoencoders (1), the training jobs with their validation sets (2), and the evaluation of each existing
-    test set per cell, the decoder-only floor, H5's decoder check on OOD, the cost jobs (alone) and H6 (3)."""
+    test set per cell, the decoder-only floor, H5's decoder check on OOD, the cost jobs (alone) and H6 (3).
+    h: an int (every key) or {key: steps}; each cell at its key's h, the floor and H6 at A-primary's."""
+    _check_h(h)
     js = []
+    hp = _hk(h, P_KEY)
 
     def add(kind, stage, blocks, **extra):
         js.append({"kind": kind, "stage": stage, "hours": sum(blocks.values()), "blocks": blocks, **extra})
@@ -331,29 +393,30 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
         add("autoencoder", 1, {"autoencoders": ae_hours(t, [s])})
     for c in cs:
         arm, key = c["arm"], c["key"]
+        hc = _hk(h, key)
         val = VALIDATION
         if arm in LATENT:
-            tr = _s_per_iteration(t, "S" if arm == "U-long" else arm, h) * iterations / 3600
-            tr *= _t4(t, arm, h) if four_threads else 1.0
-            ev = sum(_set_hours(t, key, s, h, arm) + c["also"] * _set_hours(t, key, s, h, "S") for s in val)
-            add("training", 2, {"training, latent arms": tr, "evaluation, latent arms": ev})
+            tr = _s_per_iteration(t, "S" if arm == "U-long" else arm, hc) * iterations / 3600
+            tr *= _t4(t, arm, hc) if four_threads else 1.0
+            ev = sum(_set_hours(t, key, s, hc, arm) + c["also"] * _set_hours(t, key, s, hc, "S") for s in val)
+            add("training", 2, {"training, latent arms": tr, "evaluation, latent arms": ev}, key=key)
             for s in GATED:
                 if s in SETS[key]:
-                    add("evaluation", 3, {"evaluation, latent arms": _set_hours(t, key, s, h, arm)
-                                          + c["also"] * _set_hours(t, key, s, h, "S")})
+                    add("evaluation", 3, {"evaluation, latent arms": _set_hours(t, key, s, hc, arm)
+                                          + c["also"] * _set_hours(t, key, s, hc, "S")}, key=key)
         else:                                          # C, MUSCL-C, C+L
             blocks = {"evaluation, solver arms": sum(_solver_set_hours(t, arm, key, s, K) for s in val)}
             if arm == "C+L":
                 blocks["training, C+L"] = cplusl_run_hours(t, iterations, K)
-            add("training", 2, blocks)
+            add("training", 2, blocks, key=key)
             for s in GATED:
                 if s in SETS[key]:
-                    add("evaluation", 3, {"evaluation, solver arms": _solver_set_hours(t, arm, key, s, K)})
+                    add("evaluation", 3, {"evaluation, solver arms": _solver_set_hours(t, arm, key, s, K)}, key=key)
     # the decoder-only floor (R1; registered, never removed): until its own cost is measured, one projected
     # batched rollout of the long test and OOD sets per A-primary study autoencoder, at S's step
     for s in _ae_from_cells(cs):
         if s["kind"] == "study" and s["key"] == P_KEY:
-            add("floor", 3, {"decoder-only floor": sum(_set_hours(t, P_KEY, x, h, "S") for x in GATED)})
+            add("floor", 3, {"decoder-only floor": sum(_set_hours(t, P_KEY, x, hp, "S") for x in GATED)})
     # H5's decoder check on the OOD set (R6 item 8; kaggle/train_jobs.py --decoder-ood): one per full-data A-primary
     # study autoencoder; one forward pass of the OOD set, priced at one training epoch's cost per trajectory-cycle
     # (an upper bound: no backward pass)
@@ -373,7 +436,8 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
             continue
         arm, key = c["arm"], c["key"]
         if arm in LATENT:
-            hrs = 2 * (_set_hours(t, key, "long_test", h, arm) + c["also"] * _set_hours(t, key, "long_test", h, "S"))
+            hc = _hk(h, key)
+            hrs = 2 * (_set_hours(t, key, "long_test", hc, arm) + c["also"] * _set_hours(t, key, "long_test", hc, "S"))
         else:
             cpu = _solver_set_hours(t, arm, key, "long_test", K)
             hrs = cpu / COST_WORKERS + cpu / SETS[key]["long_test"][0]
@@ -388,7 +452,7 @@ def jobs(t: dict, cs: list, iterations: int, h: int, K: int, n_css: int = 13, fo
         for a in H6["latent_arms"]:
             for _s in range(H6["seeds"][a]):
                 add("H6", 3, {"H6 searches and reference checks":
-                              math.ceil(de / BATCH) * n_css * N_SNAP * _step_s(t, h, a) / 3600})
+                              math.ceil(de / BATCH) * n_css * N_SNAP * _step_s(t, hp, a) / 3600})
         add("H6", 3, {"H6 searches and reference checks": de * n_css * max(t["C"][f"{P_KEY}|32"]["cycle_cpu_s"]) / 3600})
         for _s in range(H6["seeds"]["C+L"]):
             add("H6", 3, {"H6 searches and reference checks": de * n_css * _cl_eval_s_per_traj_cycle(t, K) / 3600})
@@ -401,7 +465,7 @@ LADDER_PROJECTED = ("S", "S-M", "S-Pi", "S-L")             # projected arms with
 DG_FACTOR = 5.0          # the discrete-gradient step per RK4 step: formulation 5.4, "roughly 3 to 5 times", upper end
 
 
-def ladder_reevaluation(t: dict, cs: list, h: int, startup_s: float = STARTUP_S) -> dict:
+def ladder_reevaluation(t: dict, cs: list, h, startup_s: float = STARTUP_S) -> dict:
     """The H3a ladder's cost (R7, author's decision 4: both fixes are rollout-only, no retraining; a contingency line,
     not in the base total), if every key needed every fix: level n re-evaluates the validation and long-validation
     sets of every full-data design cell's projected arms (S, S-M, S-Pi, S-L, and U+proj, U+F+proj on U's and U+F's
@@ -409,7 +473,8 @@ def ladder_reevaluation(t: dict, cs: list, h: int, startup_s: float = STARTUP_S)
     (sensitivity S cells included) are then evaluated under both fixes, at the extra cost over the base rollout.
     "halve h" doubles the RK4 steps (the rollout cost at 2 h, linear in h through the measured h = 1 and 2); the
     discrete-gradient step costs DG_FACTOR RK4 steps. One-run CPU hours per part, and Kaggle session hours of the
-    jobs packed four per session (one job per cell and set)."""
+    jobs packed four per session (one job per cell and set). h: an int or {key: steps}, each cell at its key's h."""
+    _check_h(h)
     levels, js = {1: 0.0, 2: 0.0}, []
     for n_fix, f in ((1, 1.0), (2, DG_FACTOR)):
         for c in cs:
@@ -417,7 +482,7 @@ def ladder_reevaluation(t: dict, cs: list, h: int, startup_s: float = STARTUP_S)
                 continue
             arms = ([c["arm"]] if c["arm"] in LADDER_PROJECTED else []) + ["S"] * c["also"]
             for s in VALIDATION:
-                hrs = f * sum(_set_hours(t, c["key"], s, 2 * h, a) for a in arms)
+                hrs = f * sum(_set_hours(t, c["key"], s, 2 * _hk(h, c["key"]), a) for a in arms)
                 if hrs:
                     levels[n_fix] += hrs
                     js.append({"stage": 3 + n_fix, "hours": hrs})
@@ -426,7 +491,8 @@ def ladder_reevaluation(t: dict, cs: list, h: int, startup_s: float = STARTUP_S)
         arms = ([c["arm"]] if c["arm"] in LADDER_PROJECTED else []) + ["S"] * c["also"]
         for s in GATED:
             if s in SETS[c["key"]] and arms:
-                hrs = sum(DG_FACTOR * _set_hours(t, c["key"], s, 2 * h, a) - _set_hours(t, c["key"], s, h, a)
+                hc = _hk(h, c["key"])
+                hrs = sum(DG_FACTOR * _set_hours(t, c["key"], s, 2 * hc, a) - _set_hours(t, c["key"], s, hc, a)
                           for a in arms)
                 test += hrs
                 js.append({"stage": 6, "hours": hrs})
@@ -466,7 +532,7 @@ def single_sessions(js: list, startup_s: float = STARTUP_S) -> dict:
             "session_hours": session_hours([j["hours"] for j in js], startup_s)}
 
 
-def need(t: dict, iterations: int, h: int, K: int, n_css: int = 13, startup_s: float = STARTUP_S,
+def need(t: dict, iterations: int, h, K: int, n_css: int = 13, startup_s: float = STARTUP_S,
          reductions=()) -> dict:
     """The confirmatory need (or, with `reductions`, the need left after those steps) in one-run CPU hours
     per block and in Kaggle session hours, the ceiling's unit, for the implemented layout (one-thread jobs
@@ -496,6 +562,11 @@ def load_inputs(results: str) -> dict:
     t["sources"]["train"] = "timing_arms.json (d = 16)"
     if tc:
         t["train"].update(tc["train"])
+    m = measured_h4_ratio(results)                # S's measured h4/h2 training ratio (r8 diagnostic)
+    t["h4_measured"] = m
+    if h4_multiplier(t["train"], m):
+        t["h4_over_h2"] = {"ratio": m["ratio"], "source": m["source"]}
+    if tc:
         t["step_S"] = tc["step_S"]
         for k in ("C", "MUSCL-C", "ae", "reference", "step"):
             t[k] = tc[k]
@@ -550,13 +621,35 @@ def main(argv=None):
     print(f"implemented layout: one-thread jobs packed four per session (kaggle/run_queue.py pack_jobs), each "
           f"member {t.get('pack_slowdown', 1.0):.2f} x slower than alone (timing_concurrency_batch.json, d = 16 "
           "training); alternative: one job per session, latent training at the four-thread cost (timing_arms.json)")
-    out = {}
-    for K in (1, 4):
-        for h in (2, 4):                    # the h check's grid (T12); with different h per key, price at the largest step count
+    m = t.get("h4_measured")
+    tr = t["train"]
+    lin2, lin4 = (_linear_s_per_iteration(tr, "S", k) for k in (2, 4))
+    print(f"h = 4 training cost of S: linear model through h = 1 and 2 (timing table) {lin2:.3f} s/iteration at h = 2, "
+          f"{lin4:.3f} at h = 4 (ratio {lin4 / lin2:.3f}); 2,000 iterations = {2000 * lin2 / 60:.1f} and "
+          f"{2000 * lin4 / 60:.1f} min of training alone")
+    if m:
+        mm = m["minutes"]
+        print(f"  measured (r8 diagnostic, {m['source']}; Kaggle, one thread, lr 3e-4, 8 windows x 20 intervals; each "
+              f"run's minutes include 20 checkpoint saves, a 16-trajectory one-cycle validation rollout and an h check): "
+              f"S at h = 2 {mm['S@h2']:.1f} min ({m['skipped']['S@h2']} of 2,000 iterations skipped), at h = 4 "
+              f"{mm['S@h4']:.1f} min ({m['skipped']['S@h4']} skipped); measured over model {mm['S@h2'] / (2000 * lin2 / 60):.2f} "
+              f"at h = 2, {mm['S@h4'] / (2000 * lin4 / 60):.2f} at h = 4; measured h4/h2 {m['ratio']:.3f} = "
+              f"{m['ratio'] / (lin4 / lin2):.2f} x the model's")
+        if "h4_over_h2" in t:
+            print(f"  used: the structured arms' ({', '.join(STRUCTURED)}; U-long at S's) h = 4 training at their h = 2 "
+                  f"cost x {m['ratio']:.3f} (measured for S only, carried over to S-L, S-M, S-Pi; a ratio of whole-kernel "
+                  "minutes; the h = 2 run's skipped iterations stop before the backward pass, so an upper bound if "
+                  "anything); every other arm's training and every rollout step: linear in h (extrapolated)")
+        else:
+            print(f"  not used: within {H4_MATERIAL:.0%} of the linear model")
+    out, rows = {}, []
+    for K in (4, 1):
+        for label, h in SCENARIOS:          # PREREG 10 chooses h per key; each cell at its key's h
             n = need(t, a.iterations, h, K, a.n_css)
             c = need(t, a.iterations, h, K, a.n_css, reductions=REDUCTION_ORDER)
-            out[(h, K)] = (n, c)
-            print(f"\nh = {h}, K = {K} ({n['jobs']} jobs):")
+            out[(label, K)] = (n, c)
+            rows.append((label, K, n, c))
+            print(f"\n{label} (h = {h}), K = {K} ({n['jobs']} jobs):")
             for name, b in n["blocks"].items():
                 v = b["hours"]                              # small blocks (the decoder check) with their digits
                 print(f"  {name:38s} {v:8.1f} h" if v >= 0.1 else f"  {name:38s} {v:8.4f} h")
@@ -569,6 +662,18 @@ def main(argv=None):
             for lay, label in (("packed", "packed four per session"), ("single", "one job per session")):
                 print(f"  session hours, {label:24s} {n[lay]['session_hours']:8.1f} h ({n[lay]['sessions']} sessions, "
                       f"{n[lay]['kernels']} kernels); core after every reduction {c[lay]['session_hours']:8.1f} h")
+    freeze = CEILING * (1 - FREEZE_MARGIN)
+    print(f"\nscenarios, packed four per session, against the ceiling {CEILING:,.0f} session hours and the freeze limit "
+          f"{freeze:,.0f} (PREREG 11: at the freeze the need with every reduction applied must fit under the ceiling with "
+          f"a margin of {FREEZE_MARGIN:.0%} of the ceiling); the ladder re-evaluation is a contingency, not in the need "
+          f"(core + ladder shown against the ceiling)")
+    for label, K, n, c in rows:
+        p, core, lad = n["packed"]["session_hours"], c["packed"]["session_hours"], c["ladder_reevaluation"]["session_hours"]
+        print(f"  scenario {label:42s} K = {K}: need {p:7.1f} h; core {core:7.1f} h "
+              f"({'fits' if core <= freeze else 'over'} the freeze limit by {abs(freeze - core):6.1f} h); "
+              f"ladder on the core +{lad:6.1f} h (core + ladder {core + lad:7.1f} h, "
+              f"{'under' if core + lad <= CEILING else 'over'} the ceiling); ladder on the full need "
+              f"+{n['ladder_reevaluation']['session_hours']:.1f} h")
     ae_g = ae_hours(t, [s for s in ae_specs() if s["kind"] == "gate"])
     f = conv_factor(a.results)
     if f:
