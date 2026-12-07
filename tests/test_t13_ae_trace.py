@@ -9,7 +9,7 @@ import pathlib
 
 import torch
 
-from test_cplusl_resume import pilot_root  # noqa: F401  (fixture)
+from test_cplusl_resume import ds, pilot_root  # noqa: F401  (fixtures; pilot_root needs ds)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = "A_MOF-303"
