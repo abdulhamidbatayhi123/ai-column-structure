@@ -188,14 +188,16 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
             s["K"][PRIMARY_KEY] = rules.K_FALLBACK
             s["K_failed"] = True
     elif n == 1:
-        s["lr"] = rules.choose_lr({arm: {float(k): v for k, v in
-                                         _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes).items()}
-                                   for arm in LR_ARMS})
-        if any(v is None for v in s["lr"].values()):
-            raise RuntimeError("an arm finished none of its learning-rate runs: the pilot stops here")
+        s["lr"], failed = rules.lr_with_fallback({arm: {float(k): v for k, v in
+                                                        _load(pieces_dir, f"lr_{_tag(arm)}.json", s, data_root, env_pins,
+                                                              ae_hashes).items()}
+                                                  for arm in LR_ARMS})
+        if failed:                                      # R8: such an arm runs at the grid's smallest rate, reported;
+            s["lr_failed"] = failed                     # the pilot continues (it stopped here before R8)
     elif n == 2:
-        s["iterations"] = rules.choose_iterations(
-            {arm: [tuple(x) for x in _load(pieces_dir, f"curve_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes)] for arm in LR_ARMS})
+        s["iterations"] = rules.choose_iterations_excluding(      # R8: the lr_failed arms take no part
+            {arm: [tuple(x) for x in _load(pieces_dir, f"curve_{_tag(arm)}.json", s, data_root, env_pins, ae_hashes)]
+             for arm in LR_ARMS}, s.get("lr_failed", []))
         if s["iterations"] is None:
             raise RuntimeError("no checkpoint where every arm's improvement fell below 2 %: the pilot stops here")
     elif n == 3:

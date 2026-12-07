@@ -35,7 +35,7 @@ STRUCTURED = ("S", "S-L", "S-M", "S-Pi")
 # the stage keys each phase adds (p3b.pilot.collect.stage); a phase-p piece runs under the keys of phases < p.
 # K_failed and h_failed (R7: no K passed, K = 8; no h passed for these keys, h = 4) are written only when a rule
 # failed, so a stage where every rule passed hashes as before R7 (stage_sha takes only the keys present)
-PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr",), ("iterations",), ("h_steps", "h_failed"))
+PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr", "lr_failed"), ("iterations",), ("h_steps", "h_failed"))
 # The revision of what the pieces compute (T8 RS-4, R1-4): it enters every stage hash, so every pilot kernel
 # name and every piece's recorded stage change with it, and outputs of an earlier revision are never
 # reused or collected. "r5": after R4 (B's two-end outlet, the tau_S floor) and R5 (the pilot trains at a

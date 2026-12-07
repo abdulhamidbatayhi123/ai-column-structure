@@ -10,6 +10,7 @@ import numpy as np
 from scipy import stats as st
 
 LR_GRID = (3e-4, 1e-3, 3e-3)
+LR_FALLBACK = min(LR_GRID)    # R8 (freeze_decisions 1f part 2): no admissible rate -> the smallest rate, "lr_failed"
 IMPROVEMENT = 0.02            # per 1,000 iterations
 H_RATE = 1e-4                 # S's entropy-violation rate (fraction of snapshot intervals)
 DEFECT_CAP = 1e-3
@@ -29,6 +30,21 @@ def choose_lr(losses: dict) -> dict:
         ok = {lr: v for lr, v in by_lr.items() if v == v and math.isfinite(v)}
         out[arm] = min(sorted(ok), key=lambda lr: ok[lr]) if ok else None
     return out
+
+
+def lr_with_fallback(losses: dict) -> tuple:
+    """choose_lr, then R8's arm-uniform fallback: an arm with no admissible rate (every run had more than 5 % skipped
+    iterations or a failed validation rollout, so no finite loss) takes LR_FALLBACK, the smallest rate of the grid, and
+    is listed. The fallback uses no loss and no count. Returns ({arm: lr}, sorted list of lr_failed arms)."""
+    lr = choose_lr(losses)
+    failed = sorted(arm for arm, v in lr.items() if v is None)
+    return {arm: (LR_FALLBACK if v is None else v) for arm, v in lr.items()}, failed
+
+
+def choose_iterations_excluding(curves: dict, lr_failed) -> int | None:
+    """choose_iterations over the arms not listed as lr_failed (R8: such an arm takes no part in the iteration rule;
+    its curve is reported as failure counts only). For every other arm the rule is unchanged."""
+    return choose_iterations({a: c for a, c in curves.items() if a not in set(lr_failed or ())})
 
 
 def choose_iterations(curves: dict):

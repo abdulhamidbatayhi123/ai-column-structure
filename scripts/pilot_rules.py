@@ -60,8 +60,10 @@ def main(results_dir: str, out_path: str) -> dict:
             with open(p) as f:
                 data[name] = json.load(f)
             hashes[name] = _sha(p)
-    lr = rules.choose_lr({arm: {float(k): v for k, v in by.items()} for arm, by in data["lr_runs.json"].items()})
-    iters = rules.choose_iterations({arm: [tuple(x) for x in c] for arm, c in data["curves.json"].items()})
+    lr, lr_failed = rules.lr_with_fallback({arm: {float(k): v for k, v in by.items()}
+                                            for arm, by in data["lr_runs.json"].items()})      # R8: lr_failed listed
+    iters = rules.choose_iterations_excluding({arm: [tuple(x) for x in c] for arm, c in data["curves.json"].items()},
+                                              lr_failed)
     word = data["positive_control.json"]["word"]
     if word not in rules.POSITIVE_CONTROL_WORDS:   # R7: nothing is chosen; the cause is diagnosed from failure counts
         sys.exit(f"the positive control gave {word!r}, not one of {list(rules.POSITIVE_CONTROL_WORDS)} (U at full "
@@ -103,7 +105,7 @@ def main(results_dir: str, out_path: str) -> dict:
             rep["worst_ratio"] = ratios
         rep["working"] = list(pilot_working_decoder(g, c))
         gate_report[key] = rep
-    out = {"lr": lr, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
+    out = {"lr": lr, "lr_failed": lr_failed, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
            "thresholds": th, "K": K, "K_failed": K_failed, "sds": sds, "css": css, "decoder_gate_pilot": gate_report,
            "positive_control": word, "tau_S_sensitivity": tau_sens,
            "script_sha256": _sha(__file__), "inputs_sha256": hashes}

@@ -7,7 +7,8 @@ import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 KEYS = {"lr", "iterations", "iterations_ulong", "h_steps", "thresholds", "K", "sds", "css", "decoder_gate_pilot",
-        "positive_control", "script_sha256", "inputs_sha256", "h_failed", "K_failed", "tau_S_sensitivity"}       # R7, R4
+        "positive_control", "script_sha256", "inputs_sha256", "h_failed", "K_failed", "tau_S_sensitivity",
+        "lr_failed"}       # R7, R4, R8
 
 
 def _load():
@@ -59,6 +60,7 @@ def test_output_has_exactly_the_section_10_keys(tmp_path, capsys):
     assert v["h_steps"] == {"A_MOF-303": 2, "B": 4} and v["K"] == {"A_MOF-303": 2}
     assert v["decoder_gate_pilot"]["A_MOF-303"]["working"] == ["mlp", 24]
     assert v["iterations_ulong"] == 4 * v["iterations"]
+    assert v["lr_failed"] == []                          # R8: no arm failed every rate
     assert v["css"] == {"A_MOF-303": 7, "B": 4}
 
 
