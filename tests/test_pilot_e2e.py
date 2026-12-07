@@ -73,7 +73,8 @@ def test_pilot_dry_run_end_to_end(gen, tmp_path):
         run(f"pcq-s{s}", stage)
 
     paths = collect.final(pieces, inputs, stage, keys=(KEY,), hyp_stat=STAT, draws=200, data_root=data)
-    assert len(paths) == 11                     # ten Section 10 inputs + decoder_gate_conv.json (PREREG 4)
+    assert len(paths) == 12                     # ten Section 10 inputs + decoder_gate_conv.json (PREREG 4)
+    #                                             + lr_failures.json (R8: failure counts, never a loss)
     pr = _load("scripts/pilot_rules.py", "pilot_rules")
     pc = inputs / "positive_control.json"
     word = __import__("json").loads(pc.read_text())["word"]

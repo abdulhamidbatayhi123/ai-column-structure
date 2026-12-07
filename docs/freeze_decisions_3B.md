@@ -301,10 +301,19 @@ solver failure should not be scored as a model defect. Remaining failed rollouts
 is one extra evaluation of the constraints per Gauss-Newton iteration when the full step is kept. It is measured in the
 timing jobs that run with the R8 kit and priced per key in `scripts/budget.py`.
 
+**Decision, part 4: the rerun is a revision of its own (review of r8-t13, finding 3).** R8 changes what the phase-1
+to phase-3 pieces compute, so phases 1 to 3 rerun as pilot revision `r8-h4` (`p3b/pilot/pieces.py` `PILOT_REVISION`,
+`REDO_REVISION`). It runs at h = 4, the redo of PREREG 10, because under r5 S, S-L and S-Pi finished no learning-rate
+run at h = 2. Every stage hash and kernel name of phases 1 to 4 differs from r5's and r5-h4's, so no earlier output
+is reused or collected. Phase 0 (data, reference noise, decoder gate, C+L's K) does not depend on R8 and stays under
+r5 (`BASE_REVISION`, author's decision 7). Under r8-h4, as under r5-h4, no further h redo is asked
+(`tests/test_r8_revision.py`).
+
 **Disclosure.** (a') and the learning-rate rule (part 2) were adopted before the freeze, on information-only diagnostics:
 failure counts, sites and reasons, never a loss or an error value (results/r8_diag, 2026-12-01; results/r8_diag/confirm
 kernels a and b, 2026-12-06/07; kernel c, S-Pi at h = 4 and lr 1e-3, 2026-12-07, read before the ruling that asked for the
-rule first). Kernel d's counts (lr 3e-3) were read only after the captain had checked the rule.
+rule first). Kernel d's counts (lr 3e-3) are read only after the captain has checked the rule (not read as of
+2026-12-07 22:45).
 
 ## 2. The compute ceiling: needed at the freeze
 

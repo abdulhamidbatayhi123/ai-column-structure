@@ -287,9 +287,14 @@ def test_rs4_the_pilot_revision_enters_the_stage_hash_and_every_kernel_name(monk
     import hashlib
     assert pieces.stage_sha({}) != hashlib.sha256(b"{}").hexdigest()        # phase 0's old suffix 44136f
     pj = _load("pilot_jobs")
+    import json as _json
+    import os as _os
+    with open(_os.path.join(_os.path.dirname(__file__), "..", "results", "pilot_stage.json")) as f:
+        real = _json.load(f)                                                 # names as the kit makes them
     for ph in range(5):
-        for j in pj.phase_jobs(ph)["jobs"]:
-            assert f"-{pieces.PILOT_REVISION}-" in j["name"] and not j["name"].endswith("44136f")
+        for j in pj.phase_jobs(ph, real)["jobs"]:
+            rev = pieces.PILOT_REVISION if ph else pieces.BASE_REVISION[pieces.PILOT_REVISION]   # phase 0: decision 7
+            assert f"-{rev}-" in j["name"] and not j["name"].endswith("44136f")
     before = pieces.stage_sha({})
     monkeypatch.setattr(pieces, "PILOT_REVISION", "r-next")
     assert pieces.stage_sha({}) != before

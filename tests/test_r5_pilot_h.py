@@ -18,9 +18,10 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
-def test_the_provisional_pilot_h_is_2_and_the_revision_r5():
+def test_the_provisional_pilot_h_is_2_under_r5():
+    """r5's provisional h stays 2; the current revision (r8-h4 since R8, tests/test_r8_revision.py) sets its own."""
     from p3b.pilot import pieces
-    assert pieces.PILOT_H_STEPS == 2 and pieces.PILOT_REVISION == "r5"
+    assert pieces.pilot_h_steps("r5") == 2 and pieces.PILOT_H_STEPS == pieces.pilot_h_steps()
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def test_the_learning_rate_sweep_trains_at_the_pilot_h(stub, monkeypatch, tmp_pa
     pieces, runs, seen = stub
     monkeypatch.setattr(runs, "lr_sweep", lambda *a, **k: seen.setdefault("h", k["h_steps"]) and {3e-4: 1.0})
     pieces.piece_lr("S", "root", {"lr": {}}, str(tmp_path))
-    assert seen["h"] == 2
+    assert seen["h"] == pieces.PILOT_H_STEPS
 
 
 def test_the_curves_train_at_the_pilot_h(stub, monkeypatch, tmp_path):
@@ -47,7 +48,7 @@ def test_the_curves_train_at_the_pilot_h(stub, monkeypatch, tmp_path):
     monkeypatch.setattr(runs, "train_curve", lambda arm, ds, val, lr, its, every, h, *a, **k:
                         seen.setdefault("h", h) and [(1, 1.0)])
     pieces.piece_curve("S", "root", {"lr": {"S": 1e-3}}, str(tmp_path))
-    assert seen["h"] == 2
+    assert seen["h"] == pieces.PILOT_H_STEPS
 
 
 def test_s_trains_at_the_pilot_h_before_its_h_check(monkeypatch, tmp_path):
@@ -69,7 +70,7 @@ def test_s_trains_at_the_pilot_h_before_its_h_check(monkeypatch, tmp_path):
     monkeypatch.setattr(trainer, "train", train)
     with pytest.raises(Stop):
         pieces.piece_s("B", "root", {"lr": {"S": 1e-3}, "iterations": 10, "tau_S": {"B": 1.0}}, str(tmp_path))
-    assert seen["h"] == 2
+    assert seen["h"] == pieces.PILOT_H_STEPS
 
 
 def test_the_wall_clock_is_measured_at_every_h_of_the_grid(monkeypatch, tmp_path):

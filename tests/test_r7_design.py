@@ -199,7 +199,10 @@ def _s_piece(d, stage, key, rates):
                             "defect_flags": list(DEFECT_FLAGS)}, stage)
 
 
-def test_no_passing_h_uses_4_records_the_key_and_triggers_the_redo(tmp_path):
+def test_no_passing_h_uses_4_records_the_key_and_triggers_the_redo(tmp_path, monkeypatch):
+    from p3b.pilot import collect as _c, pieces as _p                      # r5's provisional h = 2 (R8 runs r8-h4)
+    monkeypatch.setattr(_p, "PILOT_REVISION", "r5"); monkeypatch.setattr(_p, "PILOT_H_STEPS", 2)
+    monkeypatch.setattr(_c, "PILOT_REVISION", "r5")
     s = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}
     _s_piece(tmp_path, s, KEY, {"2": 1.0, "4": 1.0})
     with pytest.raises(RuntimeError, match="redone") as e:                 # 4 != the provisional 2 (R5)
@@ -221,9 +224,13 @@ def test_the_new_stage_keys_belong_to_their_phases():
     assert "K_failed" in PHASE_KEYS[0] and "h_failed" in PHASE_KEYS[3]
 
 
-def test_stage_hashes_are_unchanged_when_nothing_failed():
+def test_stage_hashes_are_unchanged_when_nothing_failed(monkeypatch):
     """Pinned before R7 from results/pilot_stage.json (the collected stage 0 that pilot phase 1 runs under) plus
-    synthetic later values: phases 0 to 4 keep their hashes, so no kernel name or recorded stage changes."""
+    synthetic later values: phases 0 to 4 keep their hashes, so no kernel name or recorded stage changes. Pinned
+    under r5; under r8-h4 phase 0's hash is the same and every later one differs (tests/test_r8_revision.py)."""
+    from p3b.pilot import collect as _c, pieces as _p                      # r5's provisional h = 2 (R8 runs r8-h4)
+    monkeypatch.setattr(_p, "PILOT_REVISION", "r5"); monkeypatch.setattr(_p, "PILOT_H_STEPS", 2)
+    monkeypatch.setattr(_c, "PILOT_REVISION", "r5")
     with open(os.path.join(ROOT, "results", "pilot_stage.json")) as f:
         s = json.load(f)
     s = dict(s, lr={a: 1e-3 for a in LR_ARMS}, iterations=8000, h_steps={"A_MOF-303": 2, "A_Al-fumarate": 2, "B": 2})

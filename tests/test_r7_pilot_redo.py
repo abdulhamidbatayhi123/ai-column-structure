@@ -48,9 +48,9 @@ def test_final_does_not_stop_on_a_failed_rollout_and_writes_share_1(tmp_path):
 
 # ---- C -----------------------------------------------------------------------------------------------------------
 def test_the_provisional_h_is_a_function_of_the_revision():
-    assert pieces.PILOT_H_BY_REVISION == {"r5": 2, "r5-h4": 4}
-    assert pieces.PILOT_H_STEPS == pieces.PILOT_H_BY_REVISION[pieces.PILOT_REVISION] == 2
-    assert pieces.pilot_h_steps("r5-h4") == 4 and pieces.pilot_h_steps() == 2
+    assert pieces.PILOT_H_BY_REVISION == {"r5": 2, "r5-h4": 4, "r8-h4": 4}          # r8-h4: R8 (test_r8_revision)
+    assert pieces.PILOT_H_STEPS == pieces.PILOT_H_BY_REVISION[pieces.PILOT_REVISION]
+    assert pieces.pilot_h_steps("r5") == 2 and pieces.pilot_h_steps("r5-h4") == 4
 
 
 def _s_piece(d, stage, rates):
@@ -64,11 +64,12 @@ def _s_piece(d, stage, rates):
 S3 = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}
 
 
-def test_the_redo_error_names_the_revision_to_set(tmp_path):
+def test_the_redo_error_names_the_revision_to_set(tmp_path, monkeypatch):
+    _as_revision(monkeypatch, "r5")                                       # a revision at the provisional h = 2
     _s_piece(tmp_path, S3, {"2": 1.0, "4": 0.0})
     with pytest.raises(RuntimeError) as e:
         collect.stage(3, tmp_path, S3, keys=(KEY,))
-    assert 'PILOT_REVISION = "r5-h4"' in str(e.value) and "phases 1 to 3" in str(e.value)
+    assert f'PILOT_REVISION = "{pieces.REDO_REVISION}"' in str(e.value) and "phases 1 to 3" in str(e.value)
 
 
 def _as_revision(monkeypatch, rev):
@@ -78,14 +79,15 @@ def _as_revision(monkeypatch, rev):
 
 
 def test_under_the_redo_revision_the_stage_hashes_change_and_no_further_redo(tmp_path, monkeypatch):
+    _as_revision(monkeypatch, "r5")
     before = [stage_sha(restrict(S3, n)) for n in range(4)]
-    _as_revision(monkeypatch, "r5-h4")
+    _as_revision(monkeypatch, pieces.REDO_REVISION)
     after = [stage_sha(restrict(S3, n)) for n in range(4)]
     assert before[0] == after[0]                                            # phase 0 is kept (decision 7)
     assert all(a != b for a, b in zip(before[1:], after[1:]))             # every later stage changes
     _s_piece(tmp_path, S3, {"2": 1.0, "4": 0.0})
     s = collect.stage(3, tmp_path, S3, keys=(KEY,))
-    assert s["h_steps"] == {KEY: 4} and s["_revision"] == "r5-h4"
+    assert s["h_steps"] == {KEY: 4} and s["_revision"] == pieces.REDO_REVISION
     t2 = tmp_path / "two"
     t2.mkdir()
     _s_piece(t2, S3, {"2": 0.0, "4": 0.0})                                # 2 passes after the redo at 4

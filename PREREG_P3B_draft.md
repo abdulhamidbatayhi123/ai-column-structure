@@ -1005,7 +1005,9 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   sample that finds no lower residual stops unconverged (a projection defect, R7). Tolerance and iterations are
   unchanged, and the iterates are identical wherever the undamped step lowered the residual. Autoencoder jobs run
   pinned on one thread (R5 above, T13). These choices were made before the freeze, on diagnostics that gave failure
-  counts, sites and reasons only (2026-12-01 to 2026-12-07; freeze_decisions 1f lists them with dates).
+  counts, sites and reasons only (2026-12-01 to 2026-12-07; freeze_decisions 1f lists them with dates). Phases 1
+  to 3 rerun as pilot revision r8-h4 at h = 4 (the PREREG 10 redo), with phase 0 kept under r5; no stage hash or
+  kernel name of r5 or r5-h4 is reused.
   (freeze_decisions 1f; the rest of R8 is registered there before the kit is versioned.)
 
 AI declaration for the paper: "During the preparation of this work the author used a

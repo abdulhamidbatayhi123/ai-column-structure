@@ -271,7 +271,8 @@ def test_final_takes_the_defects_of_the_chosen_h_and_writes_the_ten_inputs(tmp_p
     stage = _full_stage()
     _write_all(tmp_path, stage)
     paths = collect.final(tmp_path, tmp_path / "inputs", stage, keys=(KEY,), hyp_stat=_STAT, draws=50)
-    assert len(paths) == 11                     # ten Section 10 inputs + decoder_gate_conv.json (PREREG 4)
+    assert len(paths) == 12                     # ten Section 10 inputs + decoder_gate_conv.json (PREREG 4)
+    #                                             + lr_failures.json (R8: failure counts, never a loss)
     th = json.loads((tmp_path / "inputs" / "threshold_inputs.json").read_text())
     assert th[KEY]["defects_per_step"] == [0.0, 1e-5]                  # h_steps 2, not the failed h_steps 1
 
@@ -289,9 +290,12 @@ def test_M8_M9_notes_count_capped_pairs_and_state_the_caveats(tmp_path):
     assert "H5" in notes["caveats"] and "H1" in notes["caveats"]
 
 
-def test_M3_a_key_with_no_admissible_h_runs_at_4_and_is_recorded(tmp_path):
+def test_M3_a_key_with_no_admissible_h_runs_at_4_and_is_recorded(tmp_path, monkeypatch):
     """R7 replaces the stop of review M3: such a key runs at 4 steps per interval ("h_failed"), which differs from
     the provisional 2, so phases 1 to 3 are redone there (R5)."""
+    from p3b.pilot import collect as _c, pieces as _p                      # r5's provisional h = 2 (R8 runs r8-h4)
+    monkeypatch.setattr(_p, "PILOT_REVISION", "r5"); monkeypatch.setattr(_p, "PILOT_H_STEPS", 2)
+    monkeypatch.setattr(_c, "PILOT_REVISION", "r5")
     stage = collect.restrict(_full_stage(), 3)
     ok = {"2": {"viol_rate": 0.0, "stiff_ok": True, "h_rho": 1.0, "failed": 0}}
     bad = {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0, "failed": 1},

@@ -53,8 +53,11 @@ def test_stage1_to_3_add_lr_iterations_and_h(tmp_path):
     assert s["h_steps"] == {KEY: 2}                 # the grid is {2, 4} (T12)
 
 
-def test_stage3_stops_for_a_redo_when_the_chosen_h_is_not_the_provisional_one(tmp_path):
+def test_stage3_stops_for_a_redo_when_the_chosen_h_is_not_the_provisional_one(tmp_path, monkeypatch):
     """T12 M2: lr, iterations and S were tuned at PILOT_H_STEPS = 2; if h = 4 is chosen, phases 1-3 are redone."""
+    from p3b.pilot import collect as _c, pieces as _p                      # r5's provisional h = 2 (R8 runs r8-h4)
+    monkeypatch.setattr(_p, "PILOT_REVISION", "r5"); monkeypatch.setattr(_p, "PILOT_H_STEPS", 2)
+    monkeypatch.setattr(_c, "PILOT_REVISION", "r5")
     import pytest
     s = {"d": {KEY: 24}, "lr": {a: 1e-3 for a in LR_ARMS}, "iterations": 3000}
     _w(tmp_path, f"s_{KEY}.json", {"h_check": {"2": {"viol_rate": 1.0, "stiff_ok": True, "h_rho": 1.0},

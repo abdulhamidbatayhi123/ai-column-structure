@@ -40,16 +40,19 @@ PHASE_KEYS = (("d", "decoder", "K", "tau_S", "K_failed"), ("lr", "lr_failed"), (
 # name and every piece's recorded stage change with it, and outputs of an earlier revision are never
 # reused or collected. "r5": after R4 (B's two-end outlet, the tau_S floor) and R5 (the pilot trains at a
 # provisional h before h is chosen). Bump it whenever a revision changes what a piece computes.
-PILOT_REVISION = "r5"
+# "r8-h4": after R8 (backtracking Gauss-Newton in every projection, the learning-rate rule for failed runs and its
+# failure counts, single-thread autoencoders), phases 1 to 3 rerun at h = 4 (the PREREG 10 redo; S, S-L and S-Pi
+# finished no learning-rate run at h = 2 under r5); phase 0 stays under r5 (BASE_REVISION).
+PILOT_REVISION = "r8-h4"
 # every pilot training run before h is chosen (phases 1 to 3): at 1 RK4 step per snapshot interval S's training
 # skips more than 5 % of its iterations and its rollouts fail; 2 is the value the ceiling was sized on (R2, R5).
 # The provisional h is a function of the revision (author's decision C): the redo at h = 4 (PREREG 10, T12) is the
 # revision "r5-h4", which changes every stage hash, so its phases 1 to 3 never mix with r5's.
-PILOT_H_BY_REVISION = {"r5": 2, "r5-h4": 4}
-REDO_REVISION = "r5-h4"
+PILOT_H_BY_REVISION = {"r5": 2, "r5-h4": 4, "r8-h4": 4}
+REDO_REVISION = "r8-h4"
 # the revision entering phase 0's stage hash (author's decision 7): the redo does not redo phase 0, whose pieces do
 # not depend on h; phases 1 to 4 run under the full revision
-BASE_REVISION = {"r5": "r5", "r5-h4": "r5"}
+BASE_REVISION = {"r5": "r5", "r5-h4": "r5", "r8-h4": "r5"}
 
 
 def pilot_h_steps(revision: str | None = None) -> int:
