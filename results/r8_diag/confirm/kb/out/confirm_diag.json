@@ -1,0 +1,81 @@
+{
+ "commit": "8ea3e89",
+ "S-L@h4": {
+  "iterations": 2000,
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0,
+   0,
+   0
+  ],
+  "skipped_total": 1,
+  "skip_reasons": {
+   "non-finite state": 1
+  },
+  "skip_sites": {
+   "GN iteration >= 1": 1
+  },
+  "skip_examples": {
+   "GN iteration >= 1": "balance projection, Gauss-Newton iteration 7: rank test: non-finite entries in batch element(s) [1] (a diverged state); torch.linalg: linalg.svd: (Batch element 1): The algorithm failed to converge because the input matrix contained non-finite values."
+  },
+  "too_many_skipped": false,
+  "val_rollouts_failed": 0,
+  "val_rollouts": 16,
+  "val_fail_reasons": [],
+  "h_rho": 8.610219143039751,
+  "stiff_ok": false,
+  "minutes": 351.6
+ },
+ "S-M@h4": {
+  "iterations": 2000,
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "skipped_total": 0,
+  "skip_reasons": {},
+  "skip_sites": {},
+  "skip_examples": {},
+  "too_many_skipped": false,
+  "val_rollouts_failed": 0,
+  "val_rollouts": 16,
+  "val_fail_reasons": [],
+  "h_rho": 8.604480663632563,
+  "stiff_ok": false,
+  "minutes": 285.5
+ }
+}

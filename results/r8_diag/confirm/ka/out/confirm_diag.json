@@ -1,0 +1,72 @@
+{
+ "commit": "8ea3e89",
+ "S-Pi@h4": {
+  "iterations": 2000,
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0,
+   0,
+   0
+  ],
+  "skipped_total": 1,
+  "skip_reasons": {
+   "non-finite state": 1
+  },
+  "skip_sites": {
+   "RK4 stage (structure terms)": 1
+  },
+  "skip_examples": {
+   "RK4 stage (structure terms)": "structure_terms: rank test of B: non-finite entries in batch element(s) [1] (a diverged state); torch.linalg: linalg.svd: (Batch element 1): The algorithm failed to converge because the input matrix contained non-finite values."
+  },
+  "too_many_skipped": false,
+  "val_rollouts_failed": 4,
+  "val_rollouts": 16,
+  "val_fail_reasons": [
+   "NonFiniteProjectionInput: balance projection, Gauss-Newton iteration 0: rank test: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algor",
+   "NonFiniteProjectionInput: structure_terms: rank test of B: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algorithm failed to converge "
+  ],
+  "h_rho": 0.3552504863286066,
+  "stiff_ok": true,
+  "minutes": 220.6
+ },
+ "S-Pi@h2": {
+  "iterations": 600,
+  "skipped_per_100": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "skipped_total": 0,
+  "skip_reasons": {},
+  "skip_sites": {},
+  "skip_examples": {},
+  "too_many_skipped": false,
+  "val_rollouts_failed": 2,
+  "val_rollouts": 16,
+  "val_fail_reasons": [
+   "NonFiniteProjectionInput: structure_terms: rank test of B: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algorithm failed to converge "
+  ],
+  "h_rho": 0.522343933644374,
+  "stiff_ok": true,
+  "minutes": 41.1
+ }
+}

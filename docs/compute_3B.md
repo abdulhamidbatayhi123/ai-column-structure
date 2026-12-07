@@ -182,7 +182,7 @@ and the reference-physics tag `physics` (`p3b.provenance.REFERENCE_PHYSICS`, "R3
 committed pre-R3 file fails grid_convergence until the R3 file replaces it. The numbers in this section are
 superseded when that file is merged.
 
-## 2. Budget (re-derived 2026-11-16, revised 2026-11-17 by `scripts/budget.py`; T8 DOC-2, DOC-7, R1-6)
+## 2. Budget (re-derived 2026-11-16, revised 2026-11-17 and 2026-12-07 (h per key, R8) by `scripts/budget.py`; T8 DOC-2, DOC-7, R1-6)
 
 Every number in this section is printed by `python scripts/budget.py`, whose output is kept in
 `results/budget_output.txt`.
@@ -245,35 +245,50 @@ The alternative, one job per session, prices latent training at the measured fou
 h = 1 four-thread figures (up to 9 ×) look like warm-up outliers, so the alternative is quoted at h = 2
 only.
 
-Hours at 8,000 iterations, K = 4 (813 jobs):
+**h per key (R8 ruling item 4, 2026-12-04; r8 branch 57f35cc).** `scripts/budget.py` takes h as one integer or as a
+step count per key. Each cell is priced at its key's h. The decoder-only floor and H6 are priced at A-primary's h. The
+structured arms' (S, S-L, S-M, S-Pi; U-long at S's) training at h = 4 does not follow the linear model. It uses the
+measured ratio from the r8 diagnostic (`results/r8_diag/out/train_diag.json`: S at h = 2 took 100.3 min, at h = 4
+250.2 min; h4/h2 = 2.495, 1.24 × the linear model's 2.012). That ratio was measured for S and is carried over to S-L,
+S-M and S-Pi. Every other arm's training, and every rollout step, stays linear in h.
 
-| block | h = 1 | h = 2 | h = 4 |
-|---|---|---|---|
-| reference data (confirmatory sets) | 77.6 | 77.6 | 77.6 |
-| autoencoders | 60.1 | 60.1 | 60.1 |
-| training, latent arms | 473.4 | 956.3 | 1,922.2 |
-| evaluation, latent arms | 89.6 | 173.2 | 340.6 |
-| evaluation, solver arms | 70.5 | 70.5 | 70.5 |
-| training, C+L | 108.2 | 108.2 | 108.2 |
-| decoder-only floor | 7.4 | 14.3 | 28.0 |
-| H6 searches and reference checks | 106.4 | 121.3 | 151.0 |
-| **total, one-run CPU hours** | **993.2** | **1,581.5** | **2,758.1** |
-| **session hours, packed four per session (implemented)** | **708.9** | **1,047.5** | **1,726.1** |
-| the same, core after every reduction step | 607.9 | 843.5 | 1,314.5 |
-| session hours, one job per session (alternative) | – | 1,742.8 | – |
-| the same, core after every reduction step | – | 1,370.1 | – |
+Hours at 8,000 iterations, K = 4 (840 jobs):
 
-The packed layout uses 206 kernels and 219 to 305 sessions. One job per session would use 813 kernels.
-At K = 1 the packed h = 2 need is 991.1 session hours (core 787.1). A conv gate wave, needed only if no
-MLP d passes, would add about 229 hours of work. It is not in the totals.
+| block | all keys at h = 2 | A-primary at 4, others at 2 | A keys at 4, B at 2 | all keys at h = 4 |
+|---|---|---|---|---|
+| reference data (confirmatory sets) | 77.6 | 77.6 | 77.6 | 77.6 |
+| autoencoders | 60.1 | 60.1 | 60.1 | 60.1 |
+| training, latent arms | 956.3 | 1,790.4 | 1,927.0 | 2,216.8 |
+| evaluation, latent arms | 173.2 | 288.1 | 305.8 | 340.6 |
+| evaluation, solver arms | 70.5 | 70.5 | 70.5 | 70.5 |
+| training, C+L | 108.2 | 108.2 | 108.2 | 108.2 |
+| decoder-only floor | 14.3 | 28.0 | 28.0 | 28.0 |
+| cost measurement | 26.4 | 34.2 | 37.0 | 40.7 |
+| H6 searches and reference checks | 121.3 | 151.0 | 151.0 | 151.0 |
+| **total, one-run CPU hours** | **1,607.9** | **2,608.1** | **2,765.2** | **3,093.5** |
+| **session hours, packed four per session (implemented)** | **1,073.2** | **1,723.0** | **1,807.4** | **1,936.4** |
+| the same, core after every reduction step | 866.2 | 1,290.1 | 1,388.0 | 1,459.2 |
+| session hours, one job per session (alternative) | 1,771.5 | 2,865.9 | 3,037.2 | 3,398.2 |
+| the same, core after every reduction step | 1,393.1 | 2,128.8 | 2,300.1 | 2,552.7 |
+| H3a ladder re-evaluation (contingency, packed; not in the need) | 715.9 | 1,239.9 | 1,302.0 | 1,414.8 |
 
-**Against the ceiling (1,300 session hours), as implemented:**
-- **At h = 2, K = 4:** the need is 1,047.5 session hours. That is under the ceiling with no reduction,
-  and under the 1,170 that the freeze rule (a 10 % margin, Section 3) allows.
-- **At h = 4:** the need is 1,726.1, and the core after every reduction is 1,314.5. This is above the
-  margin, so if the pilot chose h = 4 the design would be revised before the freeze (PREREG 11).
+The packed layout uses 229 kernels and 272 to 348 sessions. At K = 1 the packed cores are 809.5, 1,233.3, 1,331.3 and
+1,402.5 session hours (needs 1,016.5, 1,666.3, 1,750.7, 1,879.7). A conv gate wave, needed only if no MLP d passes,
+would add about 229 hours of work. It is not in the totals.
 
-With one job per session, h = 2 would need 1,742.8 and its core 1,370.1. Neither fits 1,300.
+**Against the ceiling (1,300 session hours) and the freeze limit (1,170, a 10 % margin, Section 3), as implemented:**
+- **All keys at h = 2:** core 866.2 at K = 4 (809.5 at K = 1), 303.8 under the freeze limit. The only scenario that fits.
+- **A-primary at h = 4, the others at 2:** core 1,290.1 at K = 4 (1,233.3 at K = 1), over the freeze limit by 120.1
+  (63.3). A-primary carries most of the cells, the floor, H6 and the cost jobs, so most of the h = 4 cost comes from it alone.
+- **Both A keys at 4:** core 1,388.0 (1,331.3). **All keys at 4:** core 1,459.2 (1,402.5). Both are over the ceiling itself.
+- The ladder re-evaluation is a contingency. Added to the core, it exceeds the ceiling in every scenario (all at 2:
+  866.2 + 560.4 = 1,426.6). It is paid through the reduction order and stops at the ceiling (R6 item 29).
+
+So if the pilot needs h = 4 at A-primary (the structured arms do not train at h = 2: r8 diagnostic), the design is
+revised before the freeze (PREREG 11). The revision is either a registered design reduction, or a registered change of
+the compute platform that raises the ceiling (same pinned environment; cost measurements stay on Kaggle).
+
+With one job per session, no scenario fits 1,300.
 
 The pre-pilot table this section replaces (about 620 CPU-equivalent hours, 2026-11-08) is in git history.
 

@@ -3,7 +3,7 @@
 printed or written. Runs under the attribution patch (the repository cloned at COMMIT): every skipped window and failed
 rollout names its cause (an RK4 stage out of range, Gauss-Newton iteration 0 = the RK4 result out of range, iteration >= 1
 = the projection overshot). RUNS is set per kernel: A = S-Pi at h = 4 (2,000 iterations) and S-Pi at h = 2 (600
-iterations, route attribution); B = S-L and S-M at h = 4 (2,000 iterations). lr 3e-4, seed 0, A-primary pilot data, the
+iterations, route attribution); B = S-L and S-M at h = 4 (2,000 iterations). lr per run (default 3e-4; O4 of 2026-12-07: S-Pi at h = 4 at lr 1e-3 and 3e-3), seed 0, A-primary pilot data, the
 r5 phase-1 autoencoder (seed 0), stage values of results/pilot_stage.json (r5 stage 0)."""
 import collections, glob, json, os, subprocess, sys, time
 COMMIT = "__COMMIT__"
@@ -58,14 +58,16 @@ def _traced(*a, **k):
 
 trainer._window_loss = _traced
 res = {"commit": COMMIT}
-for arm_name, h, iters in RUNS:
+for run in RUNS:
+    arm_name, h, iters = run[:3]
+    lr = run[3] if len(run) > 3 else 3e-4
     t0 = time.time()
     sites.clear()
     examples.clear()
     arm = pieces.make_arm(arm_name, pieces.PRIMARY_KEY, 0, stage, ds, os.path.join(out, f"o_{arm_name}_{h}"), {}, used)
     blocks, last, hist = [], 0, {}
     for _ in range(iters // 100):
-        hist = trainer.train(arm, ds, trainer.TrainConfig(lr=3e-4, iterations=iters, seed=0, h_steps=h, n_windows=8,
+        hist = trainer.train(arm, ds, trainer.TrainConfig(lr=lr, iterations=iters, seed=0, h_steps=h, n_windows=8,
                                                           n_steps=20, checkpoint=f"/tmp/ck_{arm_name}_{h}.pt",
                                                           every=100, stop_after=100))
         sk = int(hist.get("skipped", 0)) + int(hist.get("skipped_grad", 0))
@@ -73,13 +75,14 @@ for arm_name, h, iters in RUNS:
         last = sk
     fails = list(ro.rollouts(arm, val, 1, h))
     hc = runs.h_check(arm, val, float(stage["tau_S"][pieces.PRIMARY_KEY]), steps=(h,))
-    res[f"{arm_name}@h{h}"] = {
-        "iterations": iters, "skipped_per_100": blocks, "skipped_total": last,
+    key = f"{arm_name}@h{h}" + ("" if lr == 3e-4 else f"@lr{lr:g}")
+    res[key] = {
+        "iterations": iters, "lr": lr, "skipped_per_100": blocks, "skipped_total": last,
         "skip_reasons": hist.get("skip_reasons", {}), "skip_sites": dict(sites), "skip_examples": dict(examples),
         "too_many_skipped": bool(runs.too_many_skipped(hist, iters)),
         "val_rollouts_failed": sum(r.failed_cycle is not None for r in fails), "val_rollouts": len(fails),
         "val_fail_reasons": sorted({str(r.error)[:400] for r in fails if r.failed_cycle is not None}),
         "h_rho": hc["h"][h]["h_rho"], "stiff_ok": hc["h"][h]["stiff_ok"],
         "minutes": round((time.time() - t0) / 60, 1)}
-    print(arm_name, h, json.dumps(res[f"{arm_name}@h{h}"])[:2000], flush=True)
+    print(arm_name, h, json.dumps(res[key])[:2000], flush=True)
     json.dump(res, open(os.path.join(out, "confirm_diag.json"), "w"), indent=1)
