@@ -1,0 +1,56 @@
+{
+ "commit": "8ea3e89",
+ "S-Pi@h4@lr0.001": {
+  "iterations": 2000,
+  "lr": 0.001,
+  "skipped_per_100": [
+   10,
+   14,
+   12,
+   65,
+   95,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   99,
+   100,
+   100,
+   100,
+   100,
+   100
+  ],
+  "skipped_total": 1695,
+  "skip_reasons": {
+   "non-finite state": 1695
+  },
+  "skip_sites": {
+   "GN iteration >= 1": 17,
+   "GN iteration 0": 230,
+   "RK4 stage (structure terms)": 1448
+  },
+  "skip_examples": {
+   "GN iteration >= 1": "balance projection, Gauss-Newton iteration 9: rank test: non-finite entries in batch element(s) [1] (a diverged state); torch.linalg: linalg.svd: (Batch element 1): The algorithm failed to converge because the input matrix contained non-finite values.",
+   "GN iteration 0": "balance projection, Gauss-Newton iteration 0: rank test: non-finite entries in batch element(s) [4] (a diverged state); torch.linalg: linalg.svd: (Batch element 4): The algorithm failed to converge because the input matrix contained non-finite values.",
+   "RK4 stage (structure terms)": "structure_terms: rank test of B: non-finite entries in batch element(s) [7] (a diverged state); torch.linalg: linalg.svd: (Batch element 7): The algorithm failed to converge because the input matrix contained non-finite values."
+  },
+  "too_many_skipped": true,
+  "val_rollouts_failed": 16,
+  "val_rollouts": 16,
+  "val_fail_reasons": [
+   "NonFiniteProjectionInput: balance projection, Gauss-Newton iteration 0: rank test: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algor",
+   "NonFiniteProjectionInput: balance projection, Gauss-Newton iteration 11: rank test: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algo",
+   "NonFiniteProjectionInput: balance projection, Gauss-Newton iteration 2: rank test: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algor",
+   "NonFiniteProjectionInput: balance projection, Gauss-Newton iteration 7: rank test: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algor",
+   "NonFiniteProjectionInput: structure_terms: rank test of B: non-finite entries in batch element(s) [0] (a diverged state); torch.linalg: linalg.svd: (Batch element 0): The algorithm failed to converge "
+  ],
+  "h_rho": 1.4817912955797545,
+  "stiff_ok": true,
+  "minutes": 44.9
+ }
+}
