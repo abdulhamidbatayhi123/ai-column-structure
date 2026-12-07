@@ -987,6 +987,17 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   depend on h; under it a key may still choose 2, with the other values tuned at 4, and this is reported. (i) The
   collector refuses an h-check piece whose recorded defect flags differ from the current ones, so the bound and H3a
   count the same events.
+- **R8 (2026-12-04 and 2026-12-07; in registration), structured arms that diverge in the pilot.** Pilot r5's phase 1
+  stopped by its rule: S, S-L and S-Pi finished no learning-rate run at h = 2. The SVD "failed to converge" errors
+  come only from non-finite input, that is, from a state that diverged inside an RK4 stage or an undamped
+  Gauss-Newton iterate. S-Pi stays in the arm set and enters phases 1 to 3 under the same revision and h as every
+  arm. Its stage-1 rollout failures are a registered pilot finding, and its failed rollouts are H3a defects (R7),
+  never masked. Phase-1 learning-rate rule, for every arm alike: a rate is admissible only if at most 5 % of its
+  iterations were skipped and no validation rollout failed. Among admissible rates the smallest validation loss
+  wins, with ties going to the smaller rate. If no rate is admissible, the arm takes 3e-4, the smallest rate of the
+  grid; it is reported as "lr_failed" with each rate's failure counts and reasons, and the pilot continues. An
+  lr_failed arm takes no part in phase 2's iteration rule. (freeze_decisions 1f; the rest of R8 is registered
+  there before the kit is versioned.)
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language

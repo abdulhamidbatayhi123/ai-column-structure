@@ -252,6 +252,38 @@ needing S not shown superior). New thresholds were set only where the PREREG nam
 words for ρ (0.3, the conventional lower bound of a moderate rank correlation, in the role 0.8 plays for a ratio).
 Decided on synthetic results only, before any arm was evaluated; the pilot and its stage values are unaffected.
 
+## 1f. Structured arms that diverge in the pilot (R8, 2026-12-04 and 2026-12-07; in registration)
+
+**What.** Pilot r5 phase 1 stopped by its own rule: S, S-L and S-Pi finished none of their three learning-rate runs at
+h = 2. The "linalg.svd failed to converge" errors are raised only on non-finite input. The defect is a diverged state
+inside the projected step: route R1 is an RK4 stage, route R2 an undamped Gauss-Newton iterate (results/r8_diag). Under
+the attribution patch, S, S-L and S-M train and roll out at h = 4 (at most 1 of 2,000 iterations skipped, 0 of 16
+validation rollouts failed). S-Pi trains at h = 4 but 4 of 16 validation rollouts fail, through route R1
+(results/r8_diag/confirm; captain decisions of 2026-12-04 and 2026-12-07).
+
+**Decision, part 1 (captain ruling 2026-12-07, case 3c).** S-Pi stays in the registered arm set. It enters phases 1 to 3
+under the same revision and h as every arm. Its stage-1 rollout failures are a registered pilot finding, reported with
+counts and reasons, and its failed rollouts count as H3a defects (R7). There is no masking. S-Pi does not set h. The
+discrete-gradient integrator stays rollout-only (the H3a ladder).
+
+**Decision, part 2: the phase-1 learning-rate rule for failed runs, arm-uniform (sent for the captain's check before
+the counts of the remaining O4 kernel are read).**
+- A rate of the grid {3e-4, 1e-3, 3e-3} is admissible for an arm only if its 2,000-iteration run skipped at most 5 % of
+  its iterations and none of its validation rollouts failed. This is the registered rule as coded: the validation
+  loss is NaN if any rollout fails (`p3b/pilot/runs.py` `validation_loss`), and a checkpoint after more than 5 %
+  skipped iterations is NaN (`train_curve`). Among the admissible rates, the arm takes the smallest validation loss,
+  with ties going to the smaller rate (`p3b/pilot/rules.py` `choose_lr`, unchanged).
+- If no rate is admissible for an arm, the arm takes the smallest rate of the grid, 3e-4. This is the same direction
+  as the tie rule, and a fixed fallback like h = 4 and K = 8 in R7. The arm is reported as "lr_failed", with each
+  rate's skipped-iteration count and failed-rollout count and reasons, and the pilot continues. This replaces the stop
+  in `p3b/pilot/collect.py` stage 1. The fallback uses no loss and no count, so no observed value can choose it.
+- Phase 2 (`choose_iterations`): an arm reported as lr_failed takes no part in the iteration rule. Its curve is
+  reported as failure counts only, and the iterations are set by the other arms. For every other arm, the rule is
+  unchanged.
+- Everything downstream is as registered. The arm trains at the chosen iterations in phases 1 to 3 and in the study.
+  Its failed rollouts count as H3a defects with defect share 1 (R7). The pilot prints its lr_failed outcome beside
+  the failed h and K outcomes.
+
 ## 2. The compute ceiling: needed at the freeze
 
 **What.** PREREG Section 11: a hard ceiling of 700 CPU-equivalent hours, with a reduction order that
