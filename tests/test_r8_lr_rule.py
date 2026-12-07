@@ -67,3 +67,19 @@ def test_a_non_failed_arm_whose_curve_turns_nan_still_stops_the_pilot(tmp_path):
         _w(tmp_path, f"curve_{_tag(a)}.json", [[1000, 1.0], [2000, NAN], [3000, NAN]], s)
     with pytest.raises(RuntimeError, match="pilot stops"):
         collect.stage(2, tmp_path, s, keys=(KEY,))
+
+
+def test_collect_ae_copies_each_autoencoders_provenance_json_beside_it(tmp_path):
+    """Review of r8-t13 (2026-12-07), finding 8: the T13 provenance (weight-hash trace, CPU record) travels with the
+    autoencoder into results/pilot_ae and the kit; a stale provenance file without its autoencoder is removed."""
+    src = tmp_path / "pieces" / "kernel-a"
+    src.mkdir(parents=True)
+    (src / "ae_A_MOF-303_pilot_s0.pt").write_bytes(b"w")
+    (src / "ae_A_MOF-303_pilot_s0.json").write_text('{"value": {"params_sha256_trace": []}}')
+    dst = tmp_path / "ae"
+    dst.mkdir()
+    (dst / "ae_B_None_pilot_s0.json").write_text("{}")                    # stale
+    got = collect.collect_ae(tmp_path / "pieces", dst)
+    assert [p.name for p in got] == ["ae_A_MOF-303_pilot_s0.pt"]
+    assert (dst / "ae_A_MOF-303_pilot_s0.json").read_text() == '{"value": {"params_sha256_trace": []}}'
+    assert not (dst / "ae_B_None_pilot_s0.json").exists()

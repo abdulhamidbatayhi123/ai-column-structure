@@ -327,13 +327,19 @@ def collect_ae(pieces_dir, dst, env_pins=None, revision=None) -> list:
         if revision is not None and not any(f"-{revision}-" in part for part in p.parts):
             continue                                      # another revision's kernel
         by_name.setdefault(p.name, set()).add((_sha_file(p), p))
-    for old in dst.glob("ae_*_pilot_s*.pt"):
-        if old.name not in by_name:
+    for old in list(dst.glob("ae_*_pilot_s*.pt")) + list(dst.glob("ae_*_pilot_s*.json")):
+        if old.with_suffix(".pt").name not in by_name:
             old.unlink()
     out = []
     for name, copies in sorted(by_name.items()):
         if len({sha for sha, _ in copies}) > 1:              # a stale autoencoder of an earlier stage
             raise RuntimeError(f"autoencoder {name}: {len(copies)} different downloads; remove the stale ones")
-        shutil.copy2(next(iter(copies))[1], dst / name)
+        src = next(iter(copies))[1]
+        shutil.copy2(src, dst / name)
+        prov = src.with_suffix(".json")              # T13 provenance (trace, CPU record) travels with its autoencoder
+        if prov.exists():
+            shutil.copy2(prov, dst / prov.name)
+        elif (dst / prov.name).exists():
+            (dst / prov.name).unlink()
         out.append(dst / name)
     return out
