@@ -335,7 +335,7 @@ def test_pilot_jobs_run_on_one_thread():
     spec.loader.exec_module(pj)
     for phase in range(5):
         for j in pj.phase_jobs(phase, {})["jobs"]:
-            assert j["threads"] == (4 if j["set"].startswith("ae-") else 1), j["name"]
+            assert j["threads"] == 1 and bool(j.get("pinned")) == j["set"].startswith("ae-"), j["name"]   # T13
 
 
 # ---- M7 (2026-11-10): pilot arms of every seed use the seed-0 kappa, as the study's cells do -------------
