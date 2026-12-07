@@ -1,0 +1,171 @@
+{
+ "cpu": {
+  "model": "AMD EPYC 7B12",
+  "vendor": "AuthenticAMD",
+  "family": "23",
+  "model_id": "49",
+  "stepping": "0",
+  "logical_cpus": 4,
+  "isa": {
+   "avx": true,
+   "avx2": true,
+   "fma": true,
+   "avx512f": false,
+   "avx512bw": false,
+   "avx512vl": false,
+   "avx512_vnni": false,
+   "amx_tile": false
+  },
+  "lscpu": [
+   "CPU(s):                                  4",
+   "Vendor ID:                               AuthenticAMD",
+   "Model name:                              AMD EPYC 7B12",
+   "Model:                                   49",
+   "Thread(s) per core:                      2",
+   "Core(s) per socket:                      2",
+   "Socket(s):                               1",
+   "Stepping:                                0",
+   "Hypervisor vendor:                       KVM",
+   "L3 cache:                                16 MiB (1 instance)"
+  ]
+ },
+ "kit_commit": "69bf095bb02bfb83925943c6a7708c99add83a69",
+ "known": {
+  "42e208d599ca971e858d7ddd0c8d1686346e9889928e9c499d60c0fd5ebb250b": "s0 of r4 and r5",
+  "527236138c37eae4134d563528c3c5cce329fd239d398f3b44ad2918270dbf1d": "s1 of r4",
+  "1c23b667b10e48134f6f98ab6acc5843d6cdbf9d597b610955ba882820039fb5": "s1 of r5"
+ },
+ "runs": {
+  "asis-s0": {
+   "seed": 0,
+   "env": {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4"
+   },
+   "sha256": "ed8ffb6bdc9417a098ec790043fc7883f6430dda942644d9b7ec190aec363cab",
+   "matches": null,
+   "returncode": 0,
+   "minutes": 3.5,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 2,
+    "aten": "AVX2",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffd98889100,0x14dd89c0,256,0x14dd89c0,256,0x7ffd98889120,0x14e58a00,256) 1.75ms CNR:OFF Dyn:1 FastMM:1 TID:0  NThr:2"
+   }
+  },
+  "asis-s1": {
+   "seed": 1,
+   "env": {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4"
+   },
+   "sha256": "1c23b667b10e48134f6f98ab6acc5843d6cdbf9d597b610955ba882820039fb5",
+   "matches": "s1 of r5",
+   "returncode": 0,
+   "minutes": 3.34,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 2,
+    "aten": "AVX2",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffe3cff3980,0x3ff02540,256,0x3ff02540,256,0x7ffe3cff39a0,0x3ff82580,256) 2.25ms CNR:OFF Dyn:1 FastMM:1 TID:0  NThr:2"
+   }
+  },
+  "asis-s1b": {
+   "seed": 1,
+   "env": {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4"
+   },
+   "sha256": "1c23b667b10e48134f6f98ab6acc5843d6cdbf9d597b610955ba882820039fb5",
+   "matches": "s1 of r5",
+   "returncode": 0,
+   "minutes": 3.27,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 2,
+    "aten": "AVX2",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffc5e58ad10,0x1da61e40,256,0x1da61e40,256,0x7ffc5e58ad30,0x1dae1e80,256) 2.02ms CNR:OFF Dyn:1 FastMM:1 TID:0  NThr:2"
+   }
+  },
+  "t1-s1": {
+   "seed": 1,
+   "env": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1"
+   },
+   "sha256": "1c23b667b10e48134f6f98ab6acc5843d6cdbf9d597b610955ba882820039fb5",
+   "matches": "s1 of r5",
+   "returncode": 0,
+   "minutes": 4.04,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 1,
+    "aten": "AVX2",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffd1d8db7b0,0x399a6e00,256,0x399a6e00,256,0x7ffd1d8db7d0,0x39a26e40,256) 2.25ms CNR:OFF Dyn:1 FastMM:1 TID:0  NThr:1"
+   }
+  },
+  "aten-s1": {
+   "seed": 1,
+   "env": {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4",
+    "ATEN_CPU_CAPABILITY": "default"
+   },
+   "sha256": "fbd0cdf4cf386aff8e4932018bcd76cb2905d3b03526d625f7a045b1534f208e",
+   "matches": null,
+   "returncode": 0,
+   "minutes": 4.32,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 2,
+    "aten": "DEFAULT",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffe25b9d390,0x1603e2c0,256,0x1603e2c0,256,0x7ffe25b9d3b0,0x160be300,256) 2.12ms CNR:OFF Dyn:1 FastMM:1 TID:0  NThr:2"
+   }
+  },
+  "pinned-s1": {
+   "seed": 1,
+   "env": {
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_DYNAMIC": "FALSE",
+    "OMP_DYNAMIC": "FALSE",
+    "MKL_CBWR": "COMPATIBLE",
+    "ATEN_CPU_CAPABILITY": "default"
+   },
+   "sha256": "4b9c1a3e8ee664096da0d6e67e4f58ccb9eea15664084c67578b849be0604426",
+   "matches": null,
+   "returncode": 0,
+   "minutes": 11.04,
+   "stderr_tail": "",
+   "probe": {
+    "returncode": 0,
+    "torch": "2.12.0+cpu",
+    "threads": 1,
+    "aten": "DEFAULT",
+    "mkl_header": "MKL_VERBOSE oneMKL 2024.0 Update 2 Product build 20240605 for Intel(R) 64 architecture Intel(R) Architecture processors, Lnx 2.25GHz lp64 gnu_thread",
+    "mkl_dgemm": "MKL_VERBOSE DGEMM(N,N,256,256,256,0x7ffc14402b90,0x35990340,256,0x35990340,256,0x7ffc14402bb0,0x35a10380,256) 4.11ms CNR:COMPATIBLE Dyn:0 FastMM:1 TID:0  NThr:1"
+   }
+  }
+ },
+ "reading": {
+  "same_session_4_threads_reproducible": true,
+  "cpu_type_like": "r5",
+  "s0_matches_r4_r5": false
+ }
+}
