@@ -163,7 +163,8 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
         zs = new
     c, J = at_zs if at_zs is not None else _jacobian(cons, zs)
     rel = ((c - td).abs() / sc)
-    info = {"residual": rel.amax(-1), "converged": (rel <= tol).all(-1), "rank_deficient": deficient}
+    info = {"residual": rel.amax(-1), "converged": (rel <= tol).all(-1), "rank_deficient": deficient,
+            "stalled": stalled}              # R8 (a'): no step lowered the residual (always False without backtrack)
     if not differentiable:
         return zs, info
     Js, norms = row_scaled(J)
@@ -171,5 +172,10 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
     Jp = checked_pinv(Js, rank_tol, "balance projection, tangent at the result")   # (batch, d, m)
     dzin = z - z.detach()
     tangent = dzin - (Jp @ (Js @ dzin.unsqueeze(-1))).squeeze(-1)
-    z_out = zs - (Jp @ ((c - target) / nz).unsqueeze(-1)).squeeze(-1) + tangent
+    r = c - target
+    if backtrack:                   # review 2026-12-07: an unconverged sample keeps the value zs, its last accepted
+        # iterate (the correction would re-add the Gauss-Newton step the line search rejected, route R2); it keeps
+        # the gradient through target and the tangent. A converged sample is unchanged (its correction is the same).
+        r = torch.where(info["converged"].unsqueeze(-1), r, td - target)
+    z_out = zs - (Jp @ (r / nz).unsqueeze(-1)).squeeze(-1) + tangent
     return z_out, info

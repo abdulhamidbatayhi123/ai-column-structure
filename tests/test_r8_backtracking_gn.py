@@ -64,3 +64,44 @@ def test_a_sample_whose_line_search_finds_no_lower_residual_stops_unconverged():
     z = torch.full((1, 1), 1e-30, dtype=D)
     zb, info = balance_project(z, _sqrt, torch.full((1, 1), -1.0, dtype=D))
     assert not bool(info["converged"].any()) and torch.isfinite(zb).all() and float(zb[0, 0]) >= 0
+
+
+# ---- review of r8-t13 (2026-12-07), finding 1: the differentiable path (training) must not re-add the rejected step ----
+def test_in_training_a_stalled_sample_keeps_its_iterate_not_the_rejected_full_step():
+    z0 = torch.full((1, 1), 1e-30, dtype=D)
+    target = torch.full((1, 1), -1.0, dtype=D)
+    z_eval, _ = balance_project(z0, _sqrt, target)
+    z = z0.clone().requires_grad_(True)
+    with torch.enable_grad():
+        z_train, info = balance_project(z, _sqrt, target)
+    assert torch.equal(z_train.detach(), z_eval) and bool(info["stalled"].all())
+
+
+def test_in_training_a_finite_stall_keeps_its_iterate_and_a_finite_gradient():
+    """z0^2 + 1 toward 0.5 (unreachable; the residual's minimum is at z0 = 0): finite trials that do not lower it."""
+    def cons(x):
+        return x[..., :1] ** 2 + 1.0
+    z0 = torch.full((1, 1), 1e-3, dtype=D)
+    target = torch.full((1, 1), 0.5, dtype=D)
+    z_eval, _ = balance_project(z0, cons, target)
+    z = z0.clone().requires_grad_(True)
+    with torch.enable_grad():
+        z_train, info = balance_project(z, cons, target)
+        z_train.sum().backward()
+    assert torch.equal(z_train.detach(), z_eval) and not bool(info["converged"].any())
+    assert torch.isfinite(z.grad).all()
+
+
+def test_in_training_a_converged_sample_is_unchanged_by_the_fix():
+    g = torch.Generator().manual_seed(1)
+    z0 = torch.randn(4, 4, dtype=D, generator=g)
+    target = torch.tensor([[0.3, -0.2]], dtype=D).expand(4, 2).clone()
+    za = z0.clone().requires_grad_(True)
+    zb = z0.clone().requires_grad_(True)
+    with torch.enable_grad():
+        oa, ia = balance_project(za, _smooth, target, backtrack=False)
+        ob, ib = balance_project(zb, _smooth, target)
+        oa.sum().backward()
+        ob.sum().backward()
+    assert bool(ia["converged"].all()) and torch.equal(oa.detach(), ob.detach()) and torch.equal(za.grad, zb.grad)
+    assert not bool(ib["stalled"].any())
