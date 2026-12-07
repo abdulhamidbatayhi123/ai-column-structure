@@ -230,6 +230,23 @@ def stage(n: int, pieces_dir, previous: dict | None = None, keys=tuple(KEYS), da
     return s
 
 
+def failure_counts(pieces_dir, stage: dict, data_root=None, env_pins=None, ae_hashes=None) -> dict:
+    """{arm: {"lr": {rate: [checkpoint counts]}, "curve": [checkpoint counts]}} of the learning-rate and curve
+    pieces (R8, freeze_decisions 1f part 2): failure counts and reasons, never a loss. C+L has none; a piece run
+    before R8 has no counts file and its entry is left out."""
+    got = {}
+    for arm in LR_ARMS:
+        if arm == "C+L":
+            continue
+        got[arm] = {}
+        for part, name in (("lr", f"lr_failures_{_tag(arm)}.json"), ("curve", f"curve_failures_{_tag(arm)}.json")):
+            try:
+                got[arm][part] = _load(pieces_dir, name, stage, data_root, env_pins, ae_hashes)
+            except FileNotFoundError:
+                pass
+    return got
+
+
 def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict | None = None,
           draws: int = 10_000, data_root=None, env_pins=None, ae_hashes=None) -> list:
     """The ten input files of scripts/pilot_rules.py, written into inputs_dir; returns their paths.
@@ -271,6 +288,7 @@ def final(pieces_dir, inputs_dir, stage: dict, keys=tuple(KEYS), hyp_stat: dict 
         "decoder_gate_conv.json": {key: data[key].get("decoder_gate_conv", {}) for key in keys},
         "positive_control.json": pc,
         "wall_per_iter.json": _load(pieces_dir, "wall_per_iter.json", stage, data_root, env_pins, ae_hashes),
+        "lr_failures.json": failure_counts(pieces_dir, stage, data_root, env_pins, ae_hashes),   # R8, counts only
     }
     os.makedirs(str(inputs_dir), exist_ok=True)
     paths = []

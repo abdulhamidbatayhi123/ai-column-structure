@@ -39,7 +39,8 @@ from p3b.pilot.pieces import PRIMARY_KEY  # noqa: E402
 
 FILES = ("lr_runs.json", "curves.json", "h_check.json", "threshold_inputs.json", "cplusl_K.json",
          "sds.json", "css.json", "decoder_gate.json", "positive_control.json", "wall_per_iter.json")
-OPTIONAL = ("decoder_gate_conv.json",)        # written only when no MLP d passes (PREREG 4)
+OPTIONAL = ("decoder_gate_conv.json",        # written only when no MLP d passes (PREREG 4)
+            "lr_failures.json")              # R8: the learning-rate and curve runs' failure counts (never a loss)
 
 
 def _sha(path) -> str:
@@ -105,14 +106,16 @@ def main(results_dir: str, out_path: str) -> dict:
             rep["worst_ratio"] = ratios
         rep["working"] = list(pilot_working_decoder(g, c))
         gate_report[key] = rep
-    out = {"lr": lr, "lr_failed": lr_failed, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
+    counts = data.get("lr_failures.json") or {}    # R8: an lr_failed arm is reported with its rates' counts and reasons
+    lr_failed_counts = {arm: counts[arm] for arm in lr_failed if arm in counts}
+    out = {"lr": lr, "lr_failed": lr_failed, "lr_failed_counts": lr_failed_counts, "iterations": iters, "iterations_ulong": ulong, "h_steps": h_steps, "h_failed": h_failed,
            "thresholds": th, "K": K, "K_failed": K_failed, "sds": sds, "css": css, "decoder_gate_pilot": gate_report,
            "positive_control": word, "tau_S_sensitivity": tau_sens,
            "script_sha256": _sha(__file__), "inputs_sha256": hashes}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f, indent=1, sort_keys=True)
-    print(json.dumps({k: out[k] for k in ("lr", "iterations", "iterations_ulong", "h_steps", "h_failed", "K",
+    print(json.dumps({k: out[k] for k in ("lr", "lr_failed", "iterations", "iterations_ulong", "h_steps", "h_failed", "K",
                                           "K_failed", "css", "positive_control")},
                      sort_keys=True))
     return out

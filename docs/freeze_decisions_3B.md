@@ -275,7 +275,11 @@ the counts of the remaining O4 kernel are read).**
   with ties going to the smaller rate (`p3b/pilot/rules.py` `choose_lr`, unchanged).
 - If no rate is admissible for an arm, the arm takes the smallest rate of the grid, 3e-4. This is the same direction
   as the tie rule, and a fixed fallback like h = 4 and K = 8 in R7. The arm is reported as "lr_failed", with each
-  rate's skipped-iteration count and failed-rollout count and reasons, and the pilot continues. This replaces the stop
+  rate's skipped-iteration count and failed-rollout count and reasons, and the pilot continues. (Recorded per
+  checkpoint by the learning-rate and curve pieces, `lr_failures_<arm>.json` and `curve_failures_<arm>.json`,
+  gathered into `lr_failures.json` and written by `scripts/pilot_rules.py` into `pilot_values.json` as
+  `lr_failed_counts`, while `lr_failed` is also printed; counts and
+  reasons only, never a loss.) This replaces the stop
   in `p3b/pilot/collect.py` stage 1. The fallback uses no loss and no count, so no observed value can choose it.
 - Phase 2 (`choose_iterations`): an arm reported as lr_failed takes no part in the iteration rule. Its curve is
   reported as failure counts only, and the iterations are set by the other arms. For every other arm, the rule is

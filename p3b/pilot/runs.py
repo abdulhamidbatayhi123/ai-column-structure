@@ -134,24 +134,42 @@ def g2_from_data(lf, ae, std, ds, n: int = 256, seed: int = 0) -> list:
     return [float(v) for v in info["P_gradS_sq"].reshape(-1)]
 
 
-def validation_loss(arm, val, h_steps: int, n_cycles: int = 1) -> float:
+def validation_loss(arm, val, h_steps: int, n_cycles: int = 1, report: dict | None = None) -> float:
     """MSE of the decoded standardised channels over the first n_cycles of every validation
-    trajectory (the training loss's metric on a rollout); NaN if any rollout failed."""
+    trajectory (the training loss's metric on a rollout); NaN if any rollout failed.
+
+    With `report` (a dict), every rollout is run and the dict gets {"failed_rollouts", "rollouts", "reasons"}:
+    counts and the distinct failure reasons in order, never a loss (R8, freeze_decisions 1f part 2: an lr_failed
+    arm is reported with each rate's failed-rollout count and reasons). Without it, the first failure returns."""
     from p3b.eval import rollout as ro
     losses = []
+    n = failed = 0
+    reasons = []
     # without the projection's absolute floor (R7, decision 5): phases 1 and 2 (learning rates, iteration curves) keep
     # the values they were collected with before R7; the h check (phase 3) and the study use it
     for j, r in enumerate(ro.rollouts(ro.without_floor(arm), val, n_cycles, h_steps)):
+        n += 1
         if r.failed_cycle is not None:
-            return float("nan")
+            if report is None:
+                return float("nan")
+            failed += 1
+            if r.error not in reasons:
+                reasons.append(r.error)
+            continue
+        if failed:
+            continue
         d = arm.std.encode(r.X) - arm.std.encode(val.X[j, :n_cycles])
         losses.append(float((d ** 2).mean()))
+    if report is not None:
+        report.update({"failed_rollouts": failed, "rollouts": n, "reasons": reasons})
+        if failed:
+            return float("nan")
     return float(np.mean(losses))
 
 
 def train_curve(arm, ds, val, lr: float, iterations: int, every: int, h_steps: int, seed: int,
                 n_windows: int = 8, n_steps: int = 20, checkpoint: str | None = None,
-                deadline: float | None = None, state: dict | None = None):
+                deadline: float | None = None, state: dict | None = None, failures: list | None = None):
     """Train with one cosine schedule over `iterations`, pausing every `every` iterations (a
     checkpoint) to record the pooled validation loss: [(iteration, loss), ...]. A checkpoint after more
     than SKIP_LIMIT of the iterations so far were skipped (diverged windows leave a barely trained,
@@ -159,12 +177,18 @@ def train_curve(arm, ds, val, lr: float, iterations: int, every: int, h_steps: i
 
     Sessions: with `checkpoint` (a persistent file) and `deadline`, a session that runs out of time
     stops inside a stretch and returns {"stopped_at", "state"}; called again with that state (and the
-    checkpoint) it continues, and the curve equals the one done in one go."""
+    checkpoint) it continues, and the curve equals the one done in one go.
+
+    With `failures` (a list), each checkpoint appends its counts (R8, freeze_decisions 1f part 2): {"iteration",
+    "skipped", "skipped_grad", "skip_reasons", "failed_rollouts", "rollouts", "rollout_reasons"}; the rollout fields
+    are None where too many iterations were skipped (no rollout is run). Counts and reasons only, never a loss; they
+    travel in the session state."""
     import tempfile
 
     from p3b.train import trainer
     st = state or {}
     curve = [tuple(x) for x in st.get("curve", [])]
+    fails = [dict(x) for x in st.get("failures", [])]
     pos = int(st.get("it", 0))                          # iterations held by the checkpoint
     if pos > 0:                                         # a fresh model trained from the state's position would
         _check_checkpoint(checkpoint, pos)              # look resumed but is not (T8 RS-1)
@@ -177,10 +201,26 @@ def train_curve(arm, ds, val, lr: float, iterations: int, every: int, h_steps: i
                                                               n_steps=n_steps, checkpoint=ck, every=every,
                                                               stop_after=target - pos, deadline=deadline))
             if hist.get("stopped_at", target) < target:  # the deadline fell inside this stretch
-                return {"stopped_at": hist["stopped_at"], "state": {"curve": curve, "it": hist["stopped_at"]}}
+                stop = {"curve": curve, "it": hist["stopped_at"]}
+                if failures is not None:
+                    stop["failures"] = fails
+                return {"stopped_at": hist["stopped_at"], "state": stop}
             pos = target
-            loss = float("nan") if too_many_skipped(hist, pos) else validation_loss(arm, val, h_steps)
+            rep = {"failed_rollouts": None, "rollouts": None, "reasons": None}
+            if too_many_skipped(hist, pos):
+                loss = float("nan")
+            elif failures is None:
+                loss = validation_loss(arm, val, h_steps)
+            else:
+                loss = validation_loss(arm, val, h_steps, report=rep)
             curve.append((pos, loss))
+            fails.append({"iteration": pos, "skipped": int(hist.get("skipped", 0)),
+                          "skipped_grad": int(hist.get("skipped_grad", 0)),
+                          "skip_reasons": dict(hist.get("skip_reasons", {})),
+                          "failed_rollouts": rep["failed_rollouts"], "rollouts": rep["rollouts"],
+                          "rollout_reasons": rep["reasons"]})
+    if failures is not None:
+        failures.extend(fails)
     return curve
 
 
@@ -202,33 +242,46 @@ def too_many_skipped(hist: dict, iterations: int) -> bool:
 
 def lr_sweep(make_arm, ds, val, rates=(3e-4, 1e-3, 3e-3), iterations: int = 2000, h_steps: int = 1, seed: int = 0,
              n_windows: int = 8, n_steps: int = 20, checkpoint_dir: str | None = None,
-             deadline: float | None = None, state: dict | None = None, tag: str | None = None) -> dict:
+             deadline: float | None = None, state: dict | None = None, tag: str | None = None,
+             failures: dict | None = None) -> dict:
     """{lr: validation rollout loss over one cycle after `iterations`} for a fresh arm per rate. With
     `checkpoint_dir` and `deadline` it spans sessions like train_curve (one checkpoint per rate). `tag`
     (the arm's) goes into the checkpoint names, lr_<tag>_<lr>_ckpt.pt, so a resumed piece finds them."""
-    def one(lr, deadline, inner):
+    def one(lr, deadline, inner, fails=None):
         name = f"lr_{tag}_{lr:g}_ckpt.pt" if tag else f"lr_{lr:g}_ckpt.pt"
         ck = os.path.join(checkpoint_dir, name) if checkpoint_dir else None
         return train_curve(make_arm(), ds, val, lr, iterations, iterations, h_steps, seed, n_windows, n_steps,
-                           checkpoint=ck, deadline=deadline, state=inner)
-    return _sweep(rates, one, deadline, state)
+                           checkpoint=ck, deadline=deadline, state=inner, failures=fails)
+    return _sweep(rates, one, deadline, state, failures=failures)
 
 
-def _sweep(rates, one, deadline, state):
+def _sweep(rates, one, deadline, state, failures: dict | None = None):
     """The rates one after another; a session that stops returns {"stopped_at", "state"} with the
-    finished rates' losses and the running rate's own state."""
+    finished rates' losses and the running rate's own state. With `failures` (a dict), each rate's
+    per-checkpoint counts (train_curve's `failures`) go in failures[lr] and travel in the state."""
     st = state or {}
     done = {float(k): v for k, v in st.get("done", {}).items()}
+    fails = {float(k): list(v) for k, v in st.get("failures", {}).items()}
     for lr in rates:
         if float(lr) in done:
             continue
         inner = st.get("inner") if st.get("current") == float(lr) else None
-        out = one(lr, deadline, inner)
+        if failures is None:
+            out = one(lr, deadline, inner)
+        else:
+            mine = []
+            out = one(lr, deadline, inner, mine)
         if isinstance(out, dict):
-            return {"stopped_at": out["stopped_at"],
-                    "state": {"done": {str(k): v for k, v in done.items()}, "current": float(lr),
-                              "inner": out.get("state", out)}}
+            stop = {"done": {str(k): v for k, v in done.items()}, "current": float(lr),
+                    "inner": out.get("state", out)}
+            if failures is not None:
+                stop["failures"] = {str(k): v for k, v in fails.items()}
+            return {"stopped_at": out["stopped_at"], "state": stop}
         done[float(lr)] = out[-1][1]
+        if failures is not None:
+            fails[float(lr)] = mine
+    if failures is not None:
+        failures.update({float(lr): fails.get(float(lr), []) for lr in rates})
     return {lr: done[float(lr)] for lr in rates}
 
 

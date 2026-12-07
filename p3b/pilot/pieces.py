@@ -392,9 +392,13 @@ def piece_lr(arm: str, data_root, stage: dict, out, q: dict | None = None, deadl
                                    n_coarse=q.get("n_coarse", 32), n_windows=nw, n_steps=ns,
                                    checkpoint_dir=str(out), deadline=deadline, state=state)
     else:                       # checkpoints lr_<tag>_<lr>_ckpt.pt, which _session_in copies (T8 RS-1)
+        fails = {}              # R8 (freeze_decisions 1f part 2): each rate's failure counts, never a loss
         res = runs.lr_sweep(lambda: _arm_checked(prev, arm, PRIMARY_KEY, 0, stage, ds, out, q, used), ds, val, rates,
                             its, h_steps=PILOT_H_STEPS, seed=0, n_windows=nw, n_steps=ns, checkpoint_dir=str(out),
-                            deadline=deadline, state=state, tag=_tag(arm))
+                            deadline=deadline, state=state, tag=_tag(arm), failures=fails)
+        if "stopped_at" not in res:
+            _write(out, f"lr_failures_{_tag(arm)}.json", {str(k): v for k, v in fails.items()}, stage, q, used,
+                   seeds=[0])
     if "stopped_at" in res:
         return _session_out(out, prefix, f"lr-{_tag(arm)}", res, fp, prev, used)
     return _write(out, f"lr_{_tag(arm)}.json", {str(k): v for k, v in res.items()}, stage, q, used, seeds=[0])
@@ -441,11 +445,13 @@ def piece_curve(arm: str, data_root, stage: dict, out, q: dict | None = None, de
         prefix = f"curve_{_tag(arm)}"
         state = _session_in(resume_from, out, prefix, fp)
         prev = _prev_autoencoders(resume_from, prefix)
+        fails = []              # R8 (freeze_decisions 1f part 2): each checkpoint's failure counts, never a loss
         curve = runs.train_curve(_arm_checked(prev, arm, PRIMARY_KEY, 0, stage, ds, out, q, used), ds, val, lr, its,
                                  every, PILOT_H_STEPS, 0, nw, ns, checkpoint=os.path.join(str(out), f"{prefix}_ckpt.pt"),
-                                 deadline=deadline, state=state)
+                                 deadline=deadline, state=state, failures=fails)
         if isinstance(curve, dict):
             return _session_out(out, prefix, f"curve-{_tag(arm)}", curve, fp, prev, used)
+        _write(out, f"curve_failures_{_tag(arm)}.json", fails, stage, q, used, seeds=[0])
     return _write(out, f"curve_{_tag(arm)}.json", [list(x) for x in curve], stage, q, used, seeds=[0])
 
 
