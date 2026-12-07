@@ -93,8 +93,11 @@ def rank_deficient(Js, rank_tol: float = RANK_TOL, where: str = "rank test"):
         return (s > rank_tol * s[..., :1]).sum(-1) < Js.shape[-2]
 
 
+BACKTRACK_HALVINGS = 8      # R8 (a'): the step is tried at 1, 1/2, ..., 1/256 of its Gauss-Newton length
+
+
 def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL, tol: float = 1e-12,
-                    scale=None, differentiable: bool | None = None):
+                    scale=None, differentiable: bool | None = None, backtrack: bool = True):
     """Gauss-Newton with the row-scaled pseudo-inverse, until |cons(z) - target| <= tol * (|target| + scale) for
     every constraint of every sample, or after `iters` updates. Each sample stops updating once it
     meets the tolerance, so its result does not depend on the other samples of the batch.
@@ -109,6 +112,14 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
     exact for linear constraints; for curved ones the error is the curvature times the distance
     projected. Returns (z, info) with per-sample "residual" (largest |cons - target| / (|target| + scale)),
     "converged" and "rank_deficient" (formulation 5.3, case (i); counted, never hidden).
+
+    `backtrack` (R8 (a'), captain rulings of 2026-12-04 rule 3b and 2026-12-07 A1; every projected arm): the full
+    Gauss-Newton step is tried first and kept whenever it lowers the sample's residual (its largest |cons - target| /
+    (|target| + scale), as reported); otherwise it is halved, up to BACKTRACK_HALVINGS times, until it does. A trial
+    with a non-finite constraint value never lowers the residual. A sample whose line search finds no lower residual
+    keeps its iterate and stops updating, unconverged (a projection defect, R7). Same tolerance, same `iters`; the
+    iterates are identical to backtrack=False wherever the undamped step lowered the residual. Route R2 of R8: an
+    undamped iterate that overshoots to where the decoded functionals are not finite.
     """
     if differentiable is None:
         differentiable = torch.is_grad_enabled() and (z.requires_grad or target.requires_grad)
@@ -118,9 +129,10 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
     zs = z.detach()
     deficient = torch.zeros(z.shape[0], dtype=torch.bool)
     at_zs = None                                   # (c, J) already evaluated at the final zs
+    stalled = torch.zeros(z.shape[0], dtype=torch.bool)    # (a'): no step lowered the residual; the sample stops
     for it in range(iters):
         c, J = _jacobian(cons, zs)
-        todo = ~((c - td).abs() <= tol * sc).all(-1)          # per sample: a converged one is left alone
+        todo = ~((c - td).abs() <= tol * sc).all(-1) & ~stalled   # per sample: a converged one is left alone
         if not bool(todo.any()):
             at_zs = (c, J)
             break
@@ -130,7 +142,25 @@ def balance_project(z, cons, target, iters: int = 20, rank_tol: float = RANK_TOL
         deficient |= rank_deficient(Js, rank_tol, where + ": rank test") & todo
         r = (c - td) / torch.where(norms[..., 0] > 0, norms[..., 0], torch.ones_like(norms[..., 0]))
         step = (checked_pinv(Js, rank_tol, where + ": step") @ r.unsqueeze(-1)).squeeze(-1)
-        zs = torch.where(todo.unsqueeze(-1), zs - step, zs)
+        if not backtrack:
+            zs = torch.where(todo.unsqueeze(-1), zs - step, zs)
+            continue
+        cur = ((c - td).abs() / sc).amax(-1)
+        alpha = torch.ones(z.shape[0], dtype=zs.dtype)
+        accepted = torch.zeros(z.shape[0], dtype=torch.bool)
+        new = zs
+        for _ in range(BACKTRACK_HALVINGS + 1):
+            trial = zs - alpha.unsqueeze(-1) * step
+            with torch.no_grad():                          # a value only: no graph
+                ct = cons(trial)
+            lower = (((ct - td).abs() / sc).amax(-1) < cur) & todo & ~accepted   # NaN compares False
+            new = torch.where(lower.unsqueeze(-1), trial, new)
+            accepted |= lower
+            if bool((accepted | ~todo).all()):
+                break
+            alpha = torch.where(accepted, alpha, alpha / 2)
+        stalled |= todo & ~accepted
+        zs = new
     c, J = at_zs if at_zs is not None else _jacobian(cons, zs)
     rel = ((c - td).abs() / sc)
     info = {"residual": rel.amax(-1), "converged": (rel <= tol).all(-1), "rank_deficient": deficient}

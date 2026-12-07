@@ -1000,8 +1000,13 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   iterations were skipped and no validation rollout failed. Among admissible rates the smallest validation loss
   wins, with ties going to the smaller rate. If no rate is admissible, the arm takes 3e-4, the smallest rate of the
   grid; it is reported as "lr_failed" with each rate's failure counts and reasons, and the pilot continues. An
-  lr_failed arm takes no part in phase 2's iteration rule. (freeze_decisions 1f; the rest of R8 is registered
-  there before the kit is versioned.)
+  lr_failed arm takes no part in phase 2's iteration rule. The Gauss-Newton projection of every projected arm
+  backtracks: the full step is kept whenever it lowers the residual, otherwise it is halved up to 8 times, and a
+  sample that finds no lower residual stops unconverged (a projection defect, R7). Tolerance and iterations are
+  unchanged, and the iterates are identical wherever the undamped step lowered the residual. Autoencoder jobs run
+  pinned on one thread (R5 above, T13). These choices were made before the freeze, on diagnostics that gave failure
+  counts, sites and reasons only (2026-12-01 to 2026-12-07; freeze_decisions 1f lists them with dates).
+  (freeze_decisions 1f; the rest of R8 is registered there before the kit is versioned.)
 
 AI declaration for the paper: "During the preparation of this work the author used a
 generative AI assistant (Claude, Anthropic) as a tool to assist with drafting and language

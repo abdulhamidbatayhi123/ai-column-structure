@@ -181,7 +181,7 @@ def test_a_gauss_newton_overshoot_is_named_with_its_iteration():
     target = cons(0.1 * _rand(N, D, seed=1))
     assert bool(torch.isfinite(cons(z)).all())
     with pytest.raises(torch.linalg.LinAlgError) as e:
-        balance_project(z, cons, target)
+        balance_project(z, cons, target, backtrack=False)   # the undamped projection (R8 (a') backtracks by default)
     T = _typed()
     assert T is not None and isinstance(e.value, T), f"not named: {type(e.value).__name__}: {e.value}"
     assert "iteration 1" in str(e.value) and "batch element(s) [5]" in str(e.value)

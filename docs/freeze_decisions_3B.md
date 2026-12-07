@@ -284,6 +284,24 @@ the counts of the remaining O4 kernel are read).**
   Its failed rollouts count as H3a defects with defect share 1 (R7). The pilot prints its lr_failed outcome beside
   the failed h and K outcomes.
 
+**Decision, part 3: backtracking Gauss-Newton for every projected arm ((a'); captain addendum A1, 2026-12-07; rule 3b of
+2026-12-04).** The projection (`p3b/latent/integrate.py` `balance_project`, used by U+proj, U+F+proj, S, S-M, S-Pi, S-L
+and the discrete-gradient step) first tries the full Gauss-Newton step and keeps it whenever it lowers the sample's
+residual, that is its largest |cons - target| / (|target| + scale). Otherwise the step is halved, up to 8 times, until it
+does; a trial with a non-finite constraint value never lowers the residual. A sample whose line search finds no lower
+residual keeps its iterate and stops, unconverged, which counts as a projection defect (R7). Tolerance and iteration count
+are unchanged (10⁻¹², 20). Wherever the undamped step lowered the residual, the iterates are identical to it
+(`tests/test_r8_backtracking_gn.py`). Reason: this is the registered remedy for route R2, and R2 events occur on the
+phase-1 learning-rate grid. It changes nothing where the undamped step works and applies to every projected arm alike. A
+solver failure should not be scored as a model defect. Remaining failed rollouts still count as H3a defects (R7). The cost
+is one extra evaluation of the constraints per Gauss-Newton iteration when the full step is kept. It is measured in the
+timing jobs that run with the R8 kit and priced per key in `scripts/budget.py`.
+
+**Disclosure.** (a') and the learning-rate rule (part 2) were adopted before the freeze, on information-only diagnostics:
+failure counts, sites and reasons, never a loss or an error value (results/r8_diag, 2026-12-01; results/r8_diag/confirm
+kernels a and b, 2026-12-06/07; kernel c, S-Pi at h = 4 and lr 1e-3, 2026-12-07, read before the ruling that asked for the
+rule first). Kernel d's counts (lr 3e-3) were read only after the captain had checked the rule.
+
 ## 2. The compute ceiling: needed at the freeze
 
 **What.** PREREG Section 11: a hard ceiling of 700 CPU-equivalent hours, with a reduction order that

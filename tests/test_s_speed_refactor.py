@@ -77,6 +77,9 @@ def test_balance_project_does_not_recompute_the_jacobian_where_it_converged():
         return x @ A.T                                  # linear: one Gauss-Newton update converges
     z = torch.tensor([[0.3, -0.2, 0.5]], dtype=F64)
     target = torch.tensor([[1.0, 2.0]], dtype=F64)
-    zs, info = balance_project(z, cons, target)
+    zs, info = balance_project(z, cons, target, backtrack=False)
     assert bool(info["converged"].all())
     assert calls["n"] == 2                              # before the update, and at the converged point
+    calls["n"] = 0
+    zs, info = balance_project(z, cons, target)         # R8 (a'): plus the one trial of the full step, kept
+    assert bool(info["converged"].all()) and calls["n"] == 3
