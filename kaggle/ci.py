@@ -95,10 +95,24 @@ def _cli(*args, tries: int = 6) -> str:
     return out
 
 
+def _slots():
+    """The repository's slot gate (kaggle/slots.py), loaded by path: run as a script, `from kaggle import slots` would
+    resolve to the pip `kaggle` package."""
+    import importlib.util
+    mine = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slots.py")   # not HERE (tests move HERE)
+    have = sys.modules.get("kaggle.slots")          # already imported as the package module (tests patch that one)
+    if have is not None and os.path.exists(getattr(have, "__file__", "") or "") and os.path.samefile(have.__file__, mine):
+        return have
+    spec = importlib.util.spec_from_file_location("p3b_kaggle_slots", mine)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def push(commit: str, args: list, wait: int = 300) -> str:
     """Push the kernel, waiting while Kaggle's CPU sessions are all taken (other projects share them)."""
     d = write_kernel(commit, args, os.path.join(HERE, "build", "ci"))
-    from kaggle import slots                        # the shared account's live slot gate (captain, 2026-11-30)
+    slots = _slots()                                # the shared account's live slot gate (captain, 2026-11-30)
     while True:
         if not slots.may_push():                    # fewer than 5 live kernels on the account, else wait
             time.sleep(wait)
@@ -120,8 +134,7 @@ def fetch(name: str, poll: int = 60) -> int:
     while True:
         s = _cli("kernels", "status", ref)
         if "COMPLETE" in s or "ERROR" in s or "CANCEL" in s:
-            from kaggle import slots
-            slots.unmark(name)                      # the kernel ended: its slot marker goes
+            _slots().unmark(name)                      # the kernel ended: its slot marker goes
             break
         if "404" in s or "Not Found" in s:
             print(f"{ref}: Kaggle does not know this kernel ({s.strip().splitlines()[-1]})")
