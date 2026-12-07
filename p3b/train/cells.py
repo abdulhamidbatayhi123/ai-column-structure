@@ -373,9 +373,10 @@ def _train_set(cell, data_dir: str, q: dict) -> tuple:
     return (degraded(ds, cell.seed) if sens_kind(cell.arm) == "noise" else ds), idx
 
 
-def train_cell_ae(cell, ds, std, decoder: str, d: int, q: dict | None = None):
+def train_cell_ae(cell, ds, std, decoder: str, d: int, q: dict | None = None, trace: list | None = None):
     """The cell's shared autoencoder trained on its training Dataset (PREREG 4; R1 loss, or plain MSE, balance weight
-    0, for the autoencoder-loss sensitivity). The autoencoder job (kaggle/train_chunk.py --ae) trains it here."""
+    0, for the autoencoder-loss sensitivity). The autoencoder job (kaggle/train_chunk.py --ae) trains it here; `trace`
+    collects the weights' SHA-256 after the first step and every epoch (p3b.latent.autoencoder.train_autoencoder)."""
     from p3b.latent.autoencoder import fit_autoencoder, make_autoencoder
     q = q or {}
     n_ch, n_out = layout(cell.system)
@@ -383,7 +384,7 @@ def train_cell_ae(cell, ds, std, decoder: str, d: int, q: dict | None = None):
     ae = make_autoencoder(decoder, ds.n_cells, n_ch, n_out, int(d), width=q.get("ae_width", 256))
     kw = {"weight": 0.0} if sens_kind(cell.arm) == "aemse" else {}
     fit_autoencoder(ae, ds, std, _physics(cell.system, cell.material, ds), epochs=q.get("ae_epochs", 60),
-                    seed=cell.seed, **kw)
+                    seed=cell.seed, trace=trace, **kw)
     return ae
 
 

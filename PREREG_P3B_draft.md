@@ -921,7 +921,11 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   wall-clock) is therefore {2, 4} steps; if the check chooses 4 for any key, phases 1 to 3 are redone at 4;
   a failed wall-clock measurement is recorded per h and arm rather than losing the others; and the collector
   refuses a piece that used an autoencoder other than the collected one, and a cell refuses two different
-  copies of its autoencoder (the r4 and r5 phase-1 autoencoders were checked to be bit-identical).
+  copies of its autoencoder. The r4 and r5 phase-1 autoencoders are bit-identical for seed 0 of every key; the two
+  MOF-303 seed-1 autoencoders differ in every weight at round-off level (relative 5 × 10⁻¹⁰; same code, data, seed and
+  pinned environment), most likely because the two Kaggle sessions ran on different CPU types (T13). Autoencoder jobs
+  therefore run on one thread with numerical pins (thread counts, MKL's code branch and ATen's kernel level fixed;
+  `p3b/numerics.py`), and every autoencoder records its CPU and its weights' SHA-256 after each epoch.
 
 - **R6 (2026-11-29), the analysis specification.** Building the end-to-end analysis code from the result files to the
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts

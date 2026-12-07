@@ -124,6 +124,28 @@ sys.exit(max(p.wait() for p in procs))
 '''
 
 
+def _pins(job: dict) -> dict:
+    """The numerical pins of a job marked "pinned" (p3b/numerics.py: thread counts with dynamic adjustment off,
+    MKL's code branch, ATen's kernel level; T13), {} for every other job."""
+    if not job.get("pinned"):
+        return {}
+    from p3b.numerics import pin_vars
+    return pin_vars(job.get("threads", 1))
+
+
+def run_cmds_script(pins: dict | None = None, **kw) -> str:
+    """RUN_CMDS_PY formatted with kw; a pinned job's `pins` are set right after the thread counts, before the pinned
+    environment is installed and before any command starts (each command is its own process, so it loads torch under
+    them). An unpinned job's script is RUN_CMDS_PY exactly."""
+    script = RUN_CMDS_PY.format(**kw)
+    if not pins:
+        return script
+    anchor = 'os.environ["PYTHONDONTWRITEBYTECODE"] = "1"\n'
+    if script.count(anchor) != 1:
+        raise RuntimeError("RUN_CMDS_PY changed: the line the numerical pins follow is not there exactly once")
+    return script.replace(anchor, f"os.environ.update({dict(pins)!r})   # numerical pins (p3b/numerics.py, T13)\n" + anchor)
+
+
 def _metadata(name: str, kit_slug: str, depends_on=()) -> dict:
     """Kernel metadata; the outputs of the kernels in `depends_on` are attached as inputs."""
     return {"id": f"{OWNER}/{name}", "title": name, "code_file": "run.py", "language": "python",
@@ -157,14 +179,15 @@ def write_kernels(spec: dict) -> list[dict]:
             d = os.path.join(BUILD, job["name"])
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, "run.py"), "w") as f:
-                f.write(RUN_CMDS_PY.format(cmds=job["commands"], kit_name=spec["kit_slug"].split("/")[-1],
-                                           threads=job.get("threads", 1), env=spec.get("env")))
+                f.write(run_cmds_script(_pins(job), cmds=job["commands"], kit_name=spec["kit_slug"].split("/")[-1],
+                                        threads=job.get("threads", 1), env=spec.get("env")))
             with open(os.path.join(d, "kernel-metadata.json"), "w") as f:
                 json.dump(_metadata(job["name"], spec["kit_slug"], list(job.get("depends_on", ())) + inputs), f, indent=1)
             kernels.append({"name": job["name"], "base": job["name"], "dir": d, "system": job.get("system", "timing"),
                             "set": job.get("set", job["name"]), "expect": job["expect"],
                             "depends_on": list(job.get("depends_on", ())), "commands": job["commands"],
                             "threads": job.get("threads", 1), "resumable": bool(job.get("resumable", False)),
+                            "pinned": bool(job.get("pinned")),
                             "kit_name": spec["kit_slug"].split("/")[-1], "r": 0,
                             "inputs": inputs,   # finished kernels every session mounts
                             "env": spec.get("env"),
@@ -218,7 +241,8 @@ def continuation(k: dict, kit_slug: str, producer: dict | None = None) -> dict:
     os.makedirs(d, exist_ok=True)
     cmds = [list(c) + ["--resume-from", "/kaggle/input"] for c in k["commands"]]
     with open(os.path.join(d, "run.py"), "w") as f:
-        f.write(RUN_CMDS_PY.format(cmds=cmds, kit_name=k["kit_name"], threads=k.get("threads", 1), env=k.get("env")))
+        f.write(run_cmds_script(_pins(k), cmds=cmds, kit_name=k["kit_name"], threads=k.get("threads", 1),
+                                env=k.get("env")))
     nk = {**k, "name": name, "dir": d, "r": n, "prev": k["name"]}
     point_sources(nk, kit_slug, producer or {})
     return nk
@@ -261,7 +285,8 @@ def pack_jobs(jobs: list, size: int = 4) -> list:
     jobs' order. Each member keeps its commands, writing into OUT/<member>, and its expected files under
     <member>/; the pack depends on the member jobs outside it that its members need, and is resumable
     when any member is. Chunk jobs, and command jobs marked "alone" (the cost jobs: an idle session of their own,
-    PREREG 5), pass through unchanged."""
+    PREREG 5), pass through unchanged. Jobs marked "pinned" are packed only with each other (the pins are set for the
+    whole kernel; T13); without pinned jobs the packs are what they were."""
     import hashlib
     cmd = [j for j in jobs if "commands" in j and not j.get("alone")]
     names = {j["name"] for j in cmd}
@@ -277,8 +302,8 @@ def pack_jobs(jobs: list, size: int = 4) -> list:
     for j in cmd:
         lev(j["name"])
     packs = []
-    for lv in sorted(set(level.values())):
-        group = [j for j in cmd if level[j["name"]] == lv]
+    for lv, pinned in [(lv, p) for lv in sorted(set(level.values())) for p in (False, True)]:
+        group = [j for j in cmd if level[j["name"]] == lv and bool(j.get("pinned")) == pinned]
         for a in range(0, len(group), size):
             ms = group[a:a + size]
             member_names = [m["name"] for m in ms]
@@ -292,7 +317,7 @@ def pack_jobs(jobs: list, size: int = 4) -> list:
             packs.append({"name": name, "system": "pack", "set": name, "threads": 1, "members": members,
                           "commands": [c for m in members for c in m["commands"]],
                           "expect": [e for m in members for e in m["expect"]], "depends_on": deps,
-                          "resumable": any(m["resumable"] for m in members)})
+                          "resumable": any(m["resumable"] for m in members), **({"pinned": True} if pinned else {})})
     return [j for j in jobs if "commands" not in j or j.get("alone")] + packs
 
 
@@ -325,7 +350,8 @@ def pack_continuation(k: dict, members: list, kit_slug: str, producer: dict | No
     ms = [m for m in k["members"] if m["name"] in members]
     cmds = [list(c) + ["--resume-from", "/kaggle/input"] for m in ms for c in m["commands"]]
     with open(os.path.join(d, "run.py"), "w") as f:
-        f.write(RUN_CMDS_PY.format(cmds=cmds, kit_name=k["kit_name"], threads=k.get("threads", 1), env=k.get("env")))
+        f.write(run_cmds_script(_pins(k), cmds=cmds, kit_name=k["kit_name"], threads=k.get("threads", 1),
+                                env=k.get("env")))
     deps = []
     for m in ms:
         deps += [x for x in m["depends_on"] if x not in deps]

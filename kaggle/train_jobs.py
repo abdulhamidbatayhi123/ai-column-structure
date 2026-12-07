@@ -40,6 +40,7 @@ def build_jobs(cs, kit_slug: str = KIT) -> dict:
         if n not in ae_jobs:
             ae_jobs[n] = {"name": n, "system": "train", "set": n,
                           "commands": [["kaggle/train_chunk.py", "--ae", n, "--out", "OUT"]], "threads": 1,
+                          "pinned": True,               # numerical pins (p3b/numerics.py, T13): cells check its hash
                           "expect": [_ae_file(c)]}
     for c in cs:
         n = job_name(c)

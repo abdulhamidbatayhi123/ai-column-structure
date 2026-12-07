@@ -142,9 +142,13 @@ def fit_autoencoder(model, ds, std, phys, epochs: int = 60, seed: int = 0, weigh
 
 
 def train_autoencoder(model, X, epochs: int = 60, batch: int = 256, lr: float = 1e-3, lr_min: float = 1e-5,
-                      seed: int = 0, penalty=None, weight: float = 0.0) -> dict:
+                      seed: int = 0, penalty=None, weight: float = 0.0, trace: list | None = None) -> dict:
     """MSE training on standardised state vectors X (n_samples, n), plus weight x penalty(rec, idx) when a
-    penalty is given (idx: the batch's rows of the flattened X). Returns {"loss": per epoch}."""
+    penalty is given (idx: the batch's rows of the flattened X). Returns {"loss": per epoch}. With `trace` (a list),
+    the weights' SHA-256 (p3b.numerics.params_sha256) is appended after the first step and after every epoch, so two
+    runs can be compared to the epoch where they part without recording a loss (T13); it only reads the weights."""
+    if trace is not None:
+        from p3b.numerics import params_sha256
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
     X = X.reshape(-1, X.shape[-1])
@@ -166,9 +170,13 @@ def train_autoencoder(model, X, epochs: int = 60, batch: int = 256, lr: float = 
             opt.zero_grad()
             loss.backward()
             opt.step()
+            if trace is not None and step == 0:
+                trace.append(params_sha256(model))
             tot += float(loss.detach()) * xb.shape[0]
             step += 1
         hist.append(tot / X.shape[0])
+        if trace is not None:
+            trace.append(params_sha256(model))
     return {"loss": hist}
 
 

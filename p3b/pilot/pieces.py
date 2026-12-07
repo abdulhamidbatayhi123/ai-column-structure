@@ -210,20 +210,30 @@ def _std(ds):
 def piece_ae(data_root, key: str, seed: int, stage: dict, out, q: dict | None = None) -> str:
     """The pilot autoencoder of (key, seed) at the chosen d, saved under the study's naming
     (ae_<system>_<material>_pilot_s<seed>.pt) so p3b.train.cells._build finds it; its SHA-256 is
-    recorded by every piece that uses it."""
+    recorded by every piece that uses it. Beside it, ae_<system>_<material>_pilot_s<seed>.json records the stage,
+    kit commit, data and torch version, the weights' SHA-256 after the first step and after every epoch, and the CPU
+    and numerical settings of the run (p3b.numerics; T13: the r4 and r5 MOF-303 s1 autoencoders differ at round-off
+    level and nothing recorded the CPU of either session). No loss is recorded (blinding)."""
+    from p3b import numerics
     from p3b.latent.autoencoder import fit_autoencoder
     from p3b.latent.data import load_set
     q = q or {}
-    ds = load_set(files(data_root, key, "train"))
+    tr = files(data_root, key, "train")
+    ds = load_set(tr)
     std = _std(ds)
     torch.manual_seed(seed)
     ae = _ae(ds, stage, key, q)
-    fit_autoencoder(ae, ds, std, runs._physics(ds), epochs=q.get("ae_epochs", 60), seed=seed,
+    trace = []
+    fit_autoencoder(ae, ds, std, runs._physics(ds), epochs=q.get("ae_epochs", 60), seed=seed, trace=trace,
                     **({"weight": q["ae_balance_weight"]} if "ae_balance_weight" in q else {}))   # tiny-data tests only
     c = _cell("U", key, seed)
     os.makedirs(str(out), exist_ok=True)
-    path = os.path.join(str(out), f"ae_{c.system}_{c.material}_{c.size}_s{seed}.pt")
+    stem = f"ae_{c.system}_{c.material}_{c.size}_s{seed}"
+    path = os.path.join(str(out), stem + ".pt")
     torch.save(ae.state_dict(), path)
+    _write(out, stem + ".json", {"weights": {"file": os.path.basename(path), "sha256": _sha_file(path)},
+                                 "params_sha256_trace": trace, "numerics": numerics.cpu_record()},
+           stage, q, {"data": _data_used(tr)}, seeds=[seed])
     return path
 
 

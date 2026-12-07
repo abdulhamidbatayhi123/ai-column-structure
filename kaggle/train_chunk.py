@@ -61,16 +61,25 @@ def all_cells(choice: dict | None = None) -> list:
 
 
 def train_ae(c, out: str, choice: dict) -> str:
+    """The cell's autoencoder, and beside it <file>.json: the weights' SHA-256 after the first step and every epoch,
+    the CPU and numerical settings of the run, the kit commit and torch version (T13; no loss is recorded)."""
     import torch
+    from p3b import numerics
     from p3b.latent.data import Standardiser
-    from p3b.train.cells import _ae_file
+    from p3b.pilot.pieces import _kit_commit
+    from p3b.train.cells import _ae_file, _sha
     ds, _ = _train_set(c, data_dir(c), {})              # degraded for the degraded-data sensitivity
     n_ch, n_out = layout(c.system)
     std = Standardiser.fit(ds.X, ds.n_cells, n_ch, n_out, features=ds.features)
     kind, d = decoder_for(c, choice)
-    ae = train_cell_ae(c, ds, std, kind, d)            # plain MSE for the autoencoder-loss sensitivity (R1)
+    trace = []
+    ae = train_cell_ae(c, ds, std, kind, d, trace=trace)   # plain MSE for the autoencoder-loss sensitivity (R1)
     path = os.path.join(out, _ae_file(c))
     torch.save(ae.state_dict(), path)
+    with open(path[:-len(".pt")] + ".json", "w") as f:
+        json.dump({"job": ae_job_name(c), "weights": {"file": os.path.basename(path), "sha256": _sha(path)},
+                   "params_sha256_trace": trace, "numerics": numerics.cpu_record(), "kit_commit": _kit_commit(),
+                   "torch": torch.__version__}, f, indent=1)
     return path
 
 
