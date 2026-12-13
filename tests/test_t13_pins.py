@@ -1,14 +1,18 @@
-"""T13 (Claude Science, 2026-12-07), part 1 (no torch needed): the r4 and r5 MOF-303 s1 pilot autoencoders differ in
-every weight at round-off level (relative 5e-10) although code, data, seed, kit and pinned environment are the same,
-while the other seven autoencoder pairs are bit-identical. Kaggle sessions do not all run on the same CPU, and PyTorch
-and oneMKL choose their kernels (and MKL its thread count) from the CPU at run time. Autoencoder jobs therefore run with
-numerical pins (p3b/numerics.py), set in the kernel before any command loads torch. Each test fails on the code
-before the fix (no p3b/numerics.py; no pins in any kernel; pinned and unpinned jobs packed together)."""
-import ast
+"""T13 (Claude Science's patch of 2026-12-07; captain ruling B3 of 2026-12-12, option P2). The r4 and r5 MOF-303 s1 pilot
+autoencoders differ in every weight at round-off level (relative 5e-10). The Kaggle diagnostic (results/t13_diag, kernels a
+to c) showed why: r5's session ran on an AMD EPYC 7B12, r4's on an Intel Xeon (model 79), and the same CPU type reproduces
+the weights bit for bit. Pinning MKL's code branch and ATen's kernel level (MKL_CBWR=COMPATIBLE, ATEN_CPU_CAPABILITY=
+default) did NOT make the weights CPU-independent and cost about 2.8 times a plain one-thread run, so P2 drops those
+pins. Kept: autoencoder jobs on one thread; every run's CPU record (p3b.numerics.cpu_record, which records the MKL and
+ATen variables without setting them); the weights' SHA-256 trace; every later piece tied to its autoencoder by hash.
+
+Each test below fails on the T13 patch as applied (aecb360): it set the pins in every autoencoder kernel, marked those
+jobs "pinned" and packed them apart."""
 import importlib.util
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+DROPPED = ("MKL_CBWR", "ATEN_CPU_CAPABILITY", "MKL_DYNAMIC", "OMP_DYNAMIC")
 
 
 def _load(name):
@@ -18,80 +22,57 @@ def _load(name):
     return mod
 
 
-def test_pins_fix_every_thread_count_the_mkl_branch_and_the_aten_level():
+def test_numerics_sets_nothing_it_only_records():
     from p3b import numerics
-    v = numerics.pin_vars(1)
-    assert v["MKL_CBWR"] == "COMPATIBLE" and v["MKL_DYNAMIC"] == "FALSE" and v["OMP_DYNAMIC"] == "FALSE"
-    assert v["ATEN_CPU_CAPABILITY"] == "default"
-    assert v["OMP_NUM_THREADS"] == v["MKL_NUM_THREADS"] == v["OPENBLAS_NUM_THREADS"] == "1"
-    env = {"ATEN_CPU_CAPABILITY": "avx512", "MKL_NUM_THREADS": "4"}      # what a session may start with
-    assert numerics.pin_env(1, env) == v and env == v                    # overridden, not kept
+    assert not hasattr(numerics, "pin_env") and not hasattr(numerics, "pin_vars") and not hasattr(numerics, "PINS")
+    assert set(DROPPED) <= set(numerics.RECORD_VARS)                       # still recorded, as the session has them
 
 
-def test_cpu_record_names_the_settings_that_decide_the_kernels():
+def test_cpu_record_names_the_cpu_and_the_settings_that_decide_the_kernels():
     from p3b import numerics
     rec = numerics.cpu_record()
     assert set(numerics.RECORD_VARS) <= set(rec["env"]) and rec["logical_cpus"]
     assert "model" in rec
 
 
-def _spec(pinned):
-    job = {"name": "p3b-pilot-ae-x", "system": "pilot", "set": "ae-A_MOF-303-s1", "threads": 1,
-           "commands": [["kaggle/pilot_chunk.py", "--piece", "ae-A_MOF-303-s1", "--out", "OUT"]],
-           "expect": ["ae_A_MOF-303_pilot_s1.pt"]}
-    other = {"name": "p3b-pilot-lr-x", "system": "pilot", "set": "lr-U", "threads": 1,
-             "commands": [["kaggle/pilot_chunk.py", "--piece", "lr-U", "--out", "OUT"]], "expect": ["lr_U.json"]}
-    if pinned:
-        job["pinned"] = True
-    return {"kit_slug": "o/p3b-reference-kit", "nz": 0, "jobs": [job, other]}
+def _ae_spec():
+    """A spec with the pilot's own autoencoder job, as kaggle/pilot_jobs.py builds it from the committed stage."""
+    import json
+    with open(ROOT / "results" / "pilot_stage.json") as f:
+        stage = json.load(f)
+    ae = next(j for j in _load("pilot_jobs").phase_jobs(1, stage)["jobs"] if j["set"].startswith("ae-"))
+    return {"kit_slug": "o/p3b-reference-kit", "nz": 0, "jobs": [ae]}
 
 
-def _pins_in(script):
-    """The dict a kernel script passes to os.environ.update before its commands start ({} if none)."""
-    for node in ast.walk(ast.parse(script)):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "update"
-                and isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "environ"):
-            assert script.index("os.environ.update(") < script.index("subprocess.Popen(")
-            return ast.literal_eval(node.args[0])
-    return {}
-
-
-def test_a_pinned_job_s_kernel_sets_the_pins_before_any_command_and_others_are_unchanged(tmp_path, monkeypatch):
-    from p3b import numerics
+def test_an_autoencoder_kernel_is_the_plain_one_thread_kernel(tmp_path, monkeypatch):
     rq = _load("run_queue")
     monkeypatch.setattr(rq, "BUILD", str(tmp_path / "build"))
-    ks = {k["name"]: k for k in rq.write_kernels(_spec(pinned=True))}
-    ae = (tmp_path / "build" / "p3b-pilot-ae-x" / "run.py").read_text()
-    lr = (tmp_path / "build" / "p3b-pilot-lr-x" / "run.py").read_text()
-    assert _pins_in(ae) == numerics.pin_vars(1)
-    assert _pins_in(lr) == {}
-    assert lr == rq.RUN_CMDS_PY.format(cmds=_spec(True)["jobs"][1]["commands"], kit_name="p3b-reference-kit",
-                                       threads=1, env=None)               # an unpinned kernel is what it was
-    assert ks["p3b-pilot-ae-x"]["pinned"] is True and ks["p3b-pilot-lr-x"]["pinned"] is False
+    spec = _ae_spec()
+    job = spec["jobs"][0]
+    ks = rq.write_kernels(spec)
+    script = (tmp_path / "build" / job["name"] / "run.py").read_text()
+    assert script == rq.RUN_CMDS_PY.format(cmds=job["commands"], kit_name="p3b-reference-kit", threads=1, env=None)
+    assert not any(v in script for v in DROPPED) and not any("pinned" in k for k in ks)
+    nk = rq.continuation(ks[0], "o/p3b-reference-kit")                     # a later session: the same plain kernel
+    assert not any(v in (pathlib.Path(nk["dir"]) / "run.py").read_text() for v in DROPPED)
 
 
-def test_a_continuation_session_keeps_the_pins(tmp_path, monkeypatch):
-    from p3b import numerics
-    rq = _load("run_queue")
-    monkeypatch.setattr(rq, "BUILD", str(tmp_path / "build"))
-    k = {k["name"]: k for k in rq.write_kernels(_spec(pinned=True))}["p3b-pilot-ae-x"]
-    nk = rq.continuation(k, "o/p3b-reference-kit")
-    assert _pins_in((pathlib.Path(nk["dir"]) / "run.py").read_text()) == numerics.pin_vars(1)
+def test_no_pilot_or_study_job_is_marked_pinned_and_autoencoders_run_on_one_thread():
+    pj, tj = _load("pilot_jobs"), _load("train_jobs")
+    import json
+    with open(ROOT / "results" / "pilot_stage.json") as f:
+        stage = json.load(f)
+    pilot = [j for ph in range(5) for j in pj.phase_jobs(ph, stage)["jobs"]]
+    aes = [j for j in pilot if j["set"].startswith("ae-")]
+    assert aes and all(j["threads"] == 1 for j in aes)
+    assert not any("pinned" in j for j in pilot)
+    from p3b.train import cells
+    study = tj.build_jobs(cells.cells()[:40])["jobs"]
+    assert any("--ae" in c for j in study for c in j.get("commands", [[]])[0])
+    assert not any("pinned" in j for j in study)
 
 
-def test_pinned_and_unpinned_jobs_never_share_a_pack():
-    rq = _load("run_queue")
-    jobs = ([{"name": f"a{i}", "commands": [["x.py", "OUT"]], "expect": ["a"], "pinned": True} for i in range(3)]
-            + [{"name": f"c{i}", "commands": [["x.py", "OUT"]], "expect": ["c"]} for i in range(3)])
-    packs = rq.pack_jobs(jobs, 4)
-    assert sorted(m["name"] for p in packs for m in p["members"]) == sorted(j["name"] for j in jobs)
-    for p in packs:
-        kinds = {m["name"][0] for m in p["members"]}
-        assert len(kinds) == 1, [m["name"] for m in p["members"]]
-        assert bool(p.get("pinned")) == (kinds == {"a"})
-
-
-def test_without_pinned_jobs_the_packs_are_unchanged():
+def test_packs_do_not_separate_jobs_by_a_pinned_mark():
     rq = _load("run_queue")
     jobs = [{"name": f"c{i}", "commands": [["x.py", "OUT"]], "expect": ["c"]} for i in range(6)]
     packs = rq.pack_jobs(jobs, 4)

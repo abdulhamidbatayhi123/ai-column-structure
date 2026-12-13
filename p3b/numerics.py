@@ -8,12 +8,13 @@ sessions do not all run on the same CPU. The r4 and r5 MOF-303 s1 pilot autoenco
 pinned environment, four threads) differ in every weight at round-off level (relative 5e-10), while the other seven
 autoencoder pairs are bit-identical, and nothing recorded which CPU each session had.
 
-`pin_env` fixes, in a job's environment before torch or numpy is loaded: every thread count, with dynamic adjustment
-off; MKL's code branch (COMPATIBLE, the one branch oneMKL honours on Intel and non-Intel CPUs alike); and ATen's kernel
-level (ATEN_CPU_CAPABILITY=default). It costs speed (no AVX2/AVX-512 kernels), so only jobs marked "pinned" get it:
-the autoencoders, whose SHA-256 every later piece and cell checks. `cpu_record` records the CPU and settings of a run,
-and `params_sha256` the weights, so two runs can be compared epoch by epoch without recording a loss (blinding).
-Whether the pins make the hash independent of the Kaggle CPU is checked on Kaggle (results/t13_diag).
+The Kaggle diagnostic (results/t13_diag, kernels a to c) found the cause: r5's session ran on an AMD EPYC 7B12, r4's
+on an Intel Xeon (model 79), and the same CPU type reproduces the weights bit for bit. Pinning MKL's code branch and
+ATen's kernel level (MKL_CBWR=COMPATIBLE, ATEN_CPU_CAPABILITY=default) did not make them CPU-independent and cost
+about 2.8 times a plain one-thread run, so nothing is pinned (captain ruling B3 of 2026-12-12, option P2): autoencoder
+jobs run on one thread, and every run records its CPU and settings (`cpu_record`, which reads the variables of
+RECORD_VARS without setting them) and its weights' SHA-256 (`params_sha256`), so two runs can be compared epoch by
+epoch without recording a loss (blinding). Every later piece and cell is tied to its autoencoder by SHA-256.
 """
 from __future__ import annotations
 
@@ -22,23 +23,10 @@ import os
 import platform
 import sys
 
-PINS = {"MKL_CBWR": "COMPATIBLE", "MKL_DYNAMIC": "FALSE", "OMP_DYNAMIC": "FALSE", "ATEN_CPU_CAPABILITY": "default"}
 THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")
-RECORD_VARS = tuple(PINS) + THREAD_VARS
+# recorded as the session has them (none is set by the kit except the thread counts, in kaggle/run_queue.py)
+RECORD_VARS = ("MKL_CBWR", "MKL_DYNAMIC", "OMP_DYNAMIC", "ATEN_CPU_CAPABILITY") + THREAD_VARS
 ISA_FLAGS = ("sse4_2", "avx", "avx2", "fma", "avx512f", "avx512bw", "avx512vl", "avx512_vnni", "amx_tile")
-
-
-def pin_vars(threads: int = 1) -> dict:
-    """The environment of a pinned job: PINS, and every thread count at `threads`."""
-    return {**PINS, **{v: str(int(threads)) for v in THREAD_VARS}}
-
-
-def pin_env(threads: int = 1, env=None) -> dict:
-    """Set pin_vars(threads) in `env` (os.environ by default) and return them. Call it before torch or numpy is
-    loaded: the libraries read these variables once, when they load or first dispatch."""
-    vals = pin_vars(threads)
-    (os.environ if env is None else env).update(vals)
-    return vals
 
 
 def _cpuinfo(path: str = "/proc/cpuinfo") -> dict:

@@ -29,17 +29,13 @@ def _name(piece: str, suffix: str) -> str:
     return "p3b-pilot-" + piece.lower().replace("_", "").replace("+", "p") + "-" + suffix
 
 
-def _job(piece: str, expect: str, suffix: str, depends_on=None, threads: int = 1, pinned: bool = False) -> dict:
+def _job(piece: str, expect: str, suffix: str, depends_on=None, threads: int = 1) -> dict:
     """One pilot piece per kernel, on one thread (Kaggle, results/timing_arms.json: 4 threads are no faster
-    for the arms' small tensors and slower for the structured ones). Autoencoders also run on one thread, and
-    `pinned` (p3b/numerics.py: thread counts, MKL's code branch and ATen's kernel level fixed before torch loads):
-    every later piece checks their SHA-256, and the r4 and r5 MOF-303 s1 autoencoders, trained on four threads by the
-    same code on the same data, differ at round-off level (T13)."""
+    for the arms' small tensors and slower for the structured ones). Autoencoders also run on one thread (T13; captain
+    ruling B3 of 2026-12-12, P2): every later piece checks their SHA-256, and each records its CPU (p3b/numerics.py)."""
     name = _name(piece, suffix)
     job = {"name": name, "system": "pilot", "set": piece, "threads": threads,
            "commands": [["kaggle/pilot_chunk.py", "--piece", piece, "--out", "OUT"]], "expect": [expect]}
-    if pinned:
-        job["pinned"] = True
     if depends_on:
         job["depends_on"] = depends_on
     return job
@@ -61,7 +57,7 @@ def data_kernels() -> list:
 
 def _ae(key: str, seed: int, suffix: str) -> dict:
     sys_, mat = KEYS[key]
-    return _job(f"ae-{key}-s{seed}", f"ae_{sys_}_{mat}_pilot_s{seed}.pt", suffix, threads=1, pinned=True)
+    return _job(f"ae-{key}-s{seed}", f"ae_{sys_}_{mat}_pilot_s{seed}.pt", suffix, threads=1)
 
 
 def phase_jobs(phase: int, stage: dict | None = None, kit_slug: str = KIT) -> dict:

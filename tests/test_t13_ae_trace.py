@@ -22,20 +22,20 @@ def _load(name):
     return mod
 
 
-def test_pilot_autoencoder_jobs_are_pinned_on_one_thread_and_nothing_else_is():
+def test_pilot_autoencoder_jobs_run_on_one_thread_without_pins():         # P2 (captain ruling B3, 2026-12-12)
     pj = _load("pilot_jobs")
     jobs = pj.phase_jobs(1, {})["jobs"]
     aes = [j for j in jobs if j["set"].startswith("ae-")]
-    assert len(aes) == 4 and all(j["threads"] == 1 and j.get("pinned") is True for j in aes)
-    assert not any(j.get("pinned") for j in jobs if not j["set"].startswith("ae-"))
+    assert len(aes) == 4 and all(j["threads"] == 1 for j in aes)
+    assert not any("pinned" in j for j in jobs)
 
 
-def test_study_autoencoder_jobs_are_pinned_and_cells_are_not():
+def test_study_autoencoder_jobs_run_on_one_thread_without_pins():         # P2 (captain ruling B3, 2026-12-12)
     from p3b.train.cells import cells
     jobs = _load("train_jobs").build_jobs(cells())["jobs"]
     aes = [j for j in jobs if j["commands"][0][1] == "--ae"]
-    assert aes and all(j.get("pinned") is True and j["threads"] == 1 for j in aes)
-    assert not any(j.get("pinned") for j in jobs if j["commands"][0][1] != "--ae")
+    assert aes and all(j["threads"] == 1 for j in aes)
+    assert not any("pinned" in j for j in jobs)
 
 
 def test_a_traced_training_computes_exactly_what_an_untraced_one_does():

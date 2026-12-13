@@ -88,8 +88,8 @@ def test_phase_jobs_cover_every_piece_once():
         jobs = m.phase_jobs(ph)["jobs"]
         within = {j["name"] for j in jobs}
         assert all(d in within for j in jobs for d in j.get("depends_on", []))   # no dependency across phases
-        assert all(j["threads"] == 1 and j["expect"] and bool(j.get("pinned")) == j["set"].startswith("ae-")
-                   for j in jobs)                    # autoencoders: one thread and the numerical pins (T13)
+        assert all(j["threads"] == 1 and j["expect"] and "pinned" not in j
+                   for j in jobs)                    # autoencoders too: one thread, no numerical pins (T13, P2)
 
 
 def test_collect_ae_copies_the_pilot_autoencoders(tmp_path):
