@@ -139,7 +139,9 @@ def evaluate(arm, ds, phys, n_cycles: int, h_steps: int, floors: dict, tau_S: fl
 def write_results(path, rows: list, meta: dict) -> None:
     """Rows plus metadata (commit, Paper 1 hashes, and whatever the caller adds: arm, system,
     material, parameter counts, pilot values), written atomically."""
-    meta = dict(meta, commit=meta.get("commit", git_commit()), paper1_sha256=dict(PAPER1_SHA256))
+    from p3b.numerics import cpu_record                # T13 (captain B3): the CPU of every training/evaluation record
+    meta = dict(meta, commit=meta.get("commit", git_commit()), paper1_sha256=dict(PAPER1_SHA256),
+                cpu=meta.get("cpu") or cpu_record())
     path = os.fspath(path)
     tmp = path + ".partial"
     with open(tmp, "w") as f:

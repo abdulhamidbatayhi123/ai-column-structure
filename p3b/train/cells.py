@@ -990,6 +990,7 @@ def cost_cell(cell: Cell, data_dir: str, out_dir: str, pilot: dict, gate: dict, 
     res = {"key": key, "arm": cell.arm, "system": cell.system, "material": cell.material, "set": "long_test",
            "n_traj": len(files), "n_cycles": int(n_cycles), "threads": co.THREADS,
            "workers": workers if cell.arm in SOLVER_ARMS else None, "h3a": h3a, "commit": git_commit(), "cost": costs,
+           "cpu": __import__("p3b.numerics", fromlist=["cpu_record"]).cpu_record(),   # T13: costs differ by CPU type
            "ladder": ladders or None}
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{job_name(cell)}_cost.json")

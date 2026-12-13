@@ -199,7 +199,8 @@ def main(argv=None):
     res.update({"generation_cpu_s": gen, "settings": {"N_z": n_z, "N_c": n_c, "n_snap": n_snap, "q": q},
                 "commit": open(os.path.join(ROOT, "kit_commit.txt")).read().strip()
                 if os.path.exists(os.path.join(ROOT, "kit_commit.txt")) else git_commit(),
-                "torch": torch.__version__, "cpu_count": os.cpu_count()})
+                "torch": torch.__version__, "cpu_count": os.cpu_count(),
+                "cpu": __import__("p3b.numerics", fromlist=["cpu_record"]).cpu_record()})   # T13: speed differs by CPU
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)

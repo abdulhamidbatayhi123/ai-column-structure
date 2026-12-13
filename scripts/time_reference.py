@@ -45,6 +45,9 @@ from p3b.design import BOXES  # noqa: E402
 from p3b.provenance import REFERENCE_PHYSICS, git_commit  # noqa: E402
 from p3b.simulate_a import simulate_trajectory_a  # noqa: E402
 from p3b.simulate_b import simulate_trajectory_b  # noqa: E402
+from p3b.numerics import cpu_record  # noqa: E402
+
+CPU_MODEL = cpu_record().get("model") or "unknown"
 
 
 def free_ram_gb() -> float | None:
@@ -118,7 +121,7 @@ def main():
                             "nfev": res.nfev[k] if k < len(res.nfev) else None, "ok": bool(ok),
                             "message": res.message, "free_ram_gb_start": ram, "threads": a.threads,
                             "point": point, "point_name": a.point, "commit": commit,
-                            "physics": REFERENCE_PHYSICS})
+                            "physics": REFERENCE_PHYSICS, "cpu_model": CPU_MODEL})   # T13: speed differs by CPU
             print(json.dumps(records[-1]), flush=True)
         outlets[N] = np.concatenate(store) if store else None
     gc = []

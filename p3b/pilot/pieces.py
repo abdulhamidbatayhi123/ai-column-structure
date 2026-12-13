@@ -147,8 +147,9 @@ def _write(out, name: str, value, stage: dict | None = None, q: dict | None = No
            seeds=None) -> str:
     os.makedirs(str(out), exist_ok=True)
     path = os.path.join(str(out), name)
+    from p3b.numerics import cpu_record                # T13 (captain B3): every piece records the CPU it ran on
     meta = {"stage_sha256": stage_sha(stage), "kit_commit": _kit_commit(), "q": q or {}, "used": used or {},
-            "seeds": list(seeds) if seeds is not None else None, "torch": torch.__version__}
+            "seeds": list(seeds) if seeds is not None else None, "torch": torch.__version__, "cpu": cpu_record()}
     tmp = path + ".partial"
     with open(tmp, "w") as f:
         json.dump({"meta": meta, "value": value}, f)

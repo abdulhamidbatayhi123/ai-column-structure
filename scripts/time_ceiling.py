@@ -155,6 +155,8 @@ def main(argv=None):
     res.update(time_solvers(s))
     res["reference"] = time_reference(s)
     res["ae"] = time_ae(data, s)
+    from p3b.numerics import cpu_record                # T13 (captain B3): the budget is priced at the slower CPU type
+    res["cpu"] = cpu_record()
     commit = os.path.join(ROOT, "kit_commit.txt")
     res.update({"generation_cpu_s": gen, "torch": torch.__version__, "cpu_count": os.cpu_count(),
                 "settings": {k: (list(v) if isinstance(v, tuple) else v) for k, v in s.items()},
