@@ -923,9 +923,15 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   refuses a piece that used an autoencoder other than the collected one, and a cell refuses two different
   copies of its autoencoder. The r4 and r5 phase-1 autoencoders are bit-identical for seed 0 of every key; the two
   MOF-303 seed-1 autoencoders differ in every weight at round-off level (relative 5 × 10⁻¹⁰; same code, data, seed and
-  pinned environment), most likely because the two Kaggle sessions ran on different CPU types (T13). Autoencoder jobs
-  therefore run on one thread with numerical pins (thread counts, MKL's code branch and ATen's kernel level fixed;
-  `p3b/numerics.py`), and every autoencoder records its CPU and its weights' SHA-256 after each epoch.
+  pinned environment). The cause is the CPU type of the Kaggle session (T13; results/t13_diag, kernels a to c, hashes
+  and minutes only): on an Intel Xeon session the seed-1 run reproduces r4's weights, on an AMD EPYC 7B12 session r5's,
+  each bit for bit and twice within a session; seed 0 on the AMD session differs from the r4/r5 weights as well.
+  Pinning MKL's code branch and ATen's kernel level did not make the weights CPU-independent (different hashes on the
+  two CPU types) and took 2.7 to 2.8 times as long as a plain one-thread run, so it is not used (captain ruling B3 of
+  2026-12-12). The weights are therefore bit-identical on the same CPU type and differ at round-off level across
+  CPU types; autoencoder jobs run on one thread, every autoencoder records its CPU and its weights' SHA-256 after the
+  first step and each epoch (`p3b/numerics.py`), it is trained once, and every downstream piece and cell is tied to
+  it by SHA-256.
 
 - **R6 (2026-11-29), the analysis specification.** Building the end-to-end analysis code from the result files to the
   headline found 25 places where Sections 5 to 8 left a choice open (which Holm reading, how unequal seed counts
@@ -1003,8 +1009,10 @@ Revisions after the pilot and before the freeze, decided by the author blind to 
   lr_failed arm takes no part in phase 2's iteration rule. The Gauss-Newton projection of every projected arm
   backtracks: the full step is kept whenever it lowers the residual, otherwise it is halved up to 8 times, and a
   sample that finds no lower residual stops unconverged (a projection defect, R7). Tolerance and iterations are
-  unchanged, and the iterates are identical wherever the undamped step lowered the residual. Autoencoder jobs run
-  pinned on one thread (R5 above, T13). These choices were made before the freeze, on diagnostics that gave failure
+  unchanged, and the iterates are identical wherever the undamped step lowered the residual; the acceptance test uses
+  the tolerance's own norm (the largest |cons - target| / (|target| + scale)). Autoencoder jobs run on one thread,
+  without numerical pins (R5 above, T13). Every timing and cost record carries its CPU model; arm costs are compared
+  within one CPU type, and the budget is priced at the slower CPU type observed. These choices were made before the freeze, on diagnostics that gave failure
   counts, sites and reasons only (2026-12-01 to 2026-12-07; freeze_decisions 1f lists them with dates). Phases 1
   to 3 rerun as pilot revision r8-h4 at h = 4 (the PREREG 10 redo), with phase 0 kept under r5; no stage hash or
   kernel name of r5 or r5-h4 is reused.

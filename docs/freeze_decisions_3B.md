@@ -259,7 +259,13 @@ h = 2. The "linalg.svd failed to converge" errors are raised only on non-finite 
 inside the projected step: route R1 is an RK4 stage, route R2 an undamped Gauss-Newton iterate (results/r8_diag). Under
 the attribution patch, S, S-L and S-M train and roll out at h = 4 (at most 1 of 2,000 iterations skipped, 0 of 16
 validation rollouts failed). S-Pi trains at h = 4 but 4 of 16 validation rollouts fail, through route R1
-(results/r8_diag/confirm; captain decisions of 2026-12-04 and 2026-12-07).
+(results/r8_diag/confirm; captain decisions of 2026-12-04 and 2026-12-07). At the grid's two larger rates S-Pi at h = 4
+does not train (kit 8ea3e89, undamped Gauss-Newton, 2,000 iterations; counts only): at 1e-3 (kernel c) 1,695
+iterations were skipped (1,448 in an RK4 stage, 230 at Gauss-Newton iteration 0, 17 at iteration >= 1) and 16 of 16
+validation rollouts failed; at 3e-3 (kernel d) 1,910 were skipped (1,433 RK4 stage, 449 iteration 0, 27 iteration >= 1,
+1 at the tangent of the result) and 16 of 16 failed, all with non-finite states
+(results/r8_diag/confirm/kc and kd). No rate of the grid is admissible for S-Pi on this evidence, so under part 2 it
+would be lr_failed at 3e-4; the R8 kit (with (a')) decides it in the rerun.
 
 **Decision, part 1 (captain ruling 2026-12-07, case 3c).** S-Pi stays in the registered arm set. It enters phases 1 to 3
 under the same revision and h as every arm. Its stage-1 rollout failures are a registered pilot finding, reported with
@@ -291,7 +297,10 @@ the counts of the remaining O4 kernel are read).**
 **Decision, part 3: backtracking Gauss-Newton for every projected arm ((a'); captain addendum A1, 2026-12-07; rule 3b of
 2026-12-04).** The projection (`p3b/latent/integrate.py` `balance_project`, used by U+proj, U+F+proj, S, S-M, S-Pi, S-L
 and the discrete-gradient step) first tries the full Gauss-Newton step and keeps it whenever it lowers the sample's
-residual, that is its largest |cons - target| / (|target| + scale). Otherwise the step is halved, up to 8 times, until it
+residual, that is its largest |cons - target| / (|target| + scale): the same norm, with the same scale, as the
+registered Gauss-Newton tolerance, which declares a sample converged when that largest relative residual is at most
+10⁻¹² (`balance_project`: `cur` and `lower` against `todo` and `info["converged"]`; captain condition B2 of
+2026-12-12). Otherwise the step is halved, up to 8 times, until it
 does; a trial with a non-finite constraint value never lowers the residual. A sample whose line search finds no lower
 residual keeps its iterate and stops, unconverged, which counts as a projection defect (R7). Tolerance and iteration count
 are unchanged (10⁻¹², 20). Wherever the undamped step lowered the residual, the iterates are identical to it
@@ -312,8 +321,8 @@ r5 (`BASE_REVISION`, author's decision 7). Under r8-h4, as under r5-h4, no furth
 **Disclosure.** (a') and the learning-rate rule (part 2) were adopted before the freeze, on information-only diagnostics:
 failure counts, sites and reasons, never a loss or an error value (results/r8_diag, 2026-12-01; results/r8_diag/confirm
 kernels a and b, 2026-12-06/07; kernel c, S-Pi at h = 4 and lr 1e-3, 2026-12-07, read before the ruling that asked for the
-rule first). Kernel d's counts (lr 3e-3) are read only after the captain has checked the rule (not read as of
-2026-12-07 22:45).
+rule first). Kernel d's counts (lr 3e-3) were downloaded and read on 2026-12-13, after the captain had approved the
+rule on 2026-12-12 (decisions/20261212-ai-column-structure-R8-lr-text-a-prime-T13-pins.md, B1).
 
 ## 2. The compute ceiling: needed at the freeze
 
